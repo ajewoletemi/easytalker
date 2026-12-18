@@ -275,6 +275,7 @@
   <input type="file" id="docInput" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.zip,.rar,.csv,.json" hidden onchange="handleFile(this)">
   <input type="file" id="profilePicInput" accept="image/*" hidden onchange="changeProfilePic(this)">
   <input type="file" id="statusPicInput" accept="image/*" hidden onchange="uploadStatus(this)">
+  <input type="file" id="statusCamInput" accept="image/*" capture="environment" hidden onchange="uploadStatus(this)">
   <input type="file" id="wallpaperInput" accept="image/*" hidden onchange="setCustomWallpaper(this)">
 
   <!-- Side Menu -->
@@ -554,6 +555,32 @@
         </select>
         <p class="muted small" style="margin-top:10px">UI labels stay in English for now; preference is saved for future localisation.</p>
         <button class="btn btn-primary" style="margin-top:12px" onclick="closeLanguageSettings()">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Status type picker -->
+  <div id="statusMenuModal" class="modal">
+    <div class="modal-card">
+      <header class="modal-header">
+        <span>New Status</span>
+        <button class="icon-btn" onclick="closeStatusMenu()">✕</button>
+      </header>
+      <div class="modal-body" style="padding-top:8px">
+        <button type="button" class="settings-row" style="width:100%;margin-bottom:4px" onclick="pickStatusPhoto()">
+          <span class="s-icon green">📷</span>
+          <div class="s-text">
+            <strong>Photo</strong>
+            <span>Open gallery / camera</span>
+          </div>
+        </button>
+        <button type="button" class="settings-row" style="width:100%" onclick="closeStatusMenu(); openTextStatus()">
+          <span class="s-icon blue">✏️</span>
+          <div class="s-text">
+            <strong>Text</strong>
+            <span>Write words with a colour background</span>
+          </div>
+        </button>
       </div>
     </div>
   </div>
