@@ -1,0 +1,82 @@
+/* Easy Talkers — premium visual refresh (append after styles.css) */
+:root{
+  --wa-green:#173f38;--wa-green-dark:#102f2a;--wa-green-light:#e4f0eb;
+  --wa-bg:#f4f6f5;--wa-chat-bg:#edf2ef;--wa-header:#fbfcfb;--wa-panel:#fff;
+  --wa-text:#17231f;--wa-text-secondary:#74817b;--wa-border:#e7ece9;
+  --wa-incoming:#fff;--wa-outgoing:#dceee5;--wa-radius:16px;
+  --shadow:0 8px 28px rgba(18,44,36,.07);
+  --font:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+}
+html,body{font-family:var(--font);font-size:13px;background:#f5f7f6;color:var(--wa-text)}
+.app{max-width:1540px;background:#fff;box-shadow:0 12px 48px rgba(18,44,36,.08)}
+.left{width:390px;border-right:1px solid #e8eeea;background:#fff}
+.header-green{background:linear-gradient(120deg,#173f38,#24594d);padding:12px 16px;min-height:64px}
+.header-green .title{font-size:17px;letter-spacing:-.35px;font-weight:750}
+.menuBtn,.icon-btn{border-radius:12px;width:36px;height:36px;background:rgba(255,255,255,.13);font-size:16px}
+.search-wrap{padding:10px 14px;background:#fff}
+.search-box{border:1px solid #e9efeb;border-radius:12px;background:#f7f9f8}
+.search-box input{font-size:13px;padding:10px 8px}
+.filter-bar{padding:8px 14px;border-bottom:1px solid #eef1ef}
+.filter-chip{border-radius:9px;padding:7px 12px;background:#f1f5f2;font-size:11px;font-weight:650;color:#58675f}
+.filter-chip.active{background:#173f38;color:#fff}
+.bottom-nav{padding:5px 0 max(env(safe-area-inset-bottom),5px);border-top:1px solid #edf1ee}
+.nav-item{font-size:10px;gap:4px;padding:8px 4px}
+.nav-icon{font-size:19px}
+.nav-item.active{color:#173f38}
+.user,.group-item{padding:11px 14px;gap:11px;border-bottom:1px solid #f0f3f1}
+.user:hover,.group-item:hover{background:#f7faf8}
+.user.active,.group-item.active{background:#edf4f0}
+.avatar{width:44px;height:44px;border-radius:15px;background:#dcebe3;color:#173f38;font-size:16px}
+.avatar.small{width:35px;height:35px;border-radius:12px}
+.user-name{font-size:13px;font-weight:680;letter-spacing:-.1px}
+.user-time{font-size:10px}
+.user-last{font-size:11px;color:#7b8981}
+.unread-badge{background:#1b5948;min-width:18px;height:18px;font-size:10px}
+.right{background:#f1f5f2}
+.empty-chat{background:radial-gradient(circle at 50% 40%,#fafffc,#edf3ef)}
+.empty-chat .icon{background:#173f38;border-radius:24px;width:68px;height:68px;font-size:30px}
+.empty-chat h2{font-size:21px;letter-spacing:-.6px}
+.empty-chat p{font-size:12px;line-height:1.7;max-width:290px}
+.chat-header{background:#fff;border-bottom:1px solid #e9efeb;min-height:60px;padding:8px 14px}
+.chat-header-info b{font-size:13px;font-weight:700}
+.chat-header-info span{font-size:11px}
+#msgs{background-color:#f1f5f2;padding:18px clamp(12px,7%,70px)}
+.bubble{border-radius:13px;padding:8px 11px 7px;box-shadow:0 2px 6px rgba(17,45,35,.045)}
+.bubble.in{border-top-left-radius:4px}
+.bubble.out{border-top-right-radius:4px;background:#dceee5}
+.bubble .text{font-size:13px;line-height:1.48}
+.bubble .meta{font-size:9px}
+.input-bar{background:#fff;border-top:1px solid #e9efeb;padding:9px 12px}
+#msgInput{font-size:13px;border:1px solid #edf1ee;background:#f7f9f8;box-shadow:none;border-radius:15px;padding:11px 14px}
+.input-actions button,.send-btn,.mic-btn{width:36px;height:36px;font-size:17px}
+.send-btn{background:#173f38!important;box-shadow:none}
+.field{font-size:13px;padding:12px 14px;border-radius:12px;border-color:#e5ece7}
+.btn{font-size:13px;border-radius:12px;padding:12px}
+.btn-green{background:#173f38}
+.btn-green:hover{background:#102f2a}
+.btn-dark{background:#172b25}
+.auth-panel{background:linear-gradient(160deg,#e8f1ec 0%,#fff 52%)}
+.auth-logo{background:#173f38;border-radius:24px;box-shadow:0 12px 28px rgba(23,63,56,.2)}
+.auth-panel h1{font-size:24px;letter-spacing:-.7px}
+.auth-panel p.sub{font-size:12px}
+.drawer-content,.modal-content{border-radius:22px 22px 0 0;box-shadow:0 -12px 40px rgba(12,35,27,.12)}
+.modal-header,.drawer-header{font-size:14px;font-weight:750;padding:16px 18px}
+.menu-item{font-size:13px;padding:13px 16px}
+.statusDot{border-radius:18px}
+.statusDotLabel{font-size:10px}
+.status-row-info b{font-size:13px}
+.status-row-info span{font-size:11px}
+#toast{border-radius:12px;font-size:12px;box-shadow:var(--shadow)}
+/* Make controls compact without making message text hard to read */
+button,input,textarea{font-family:inherit}
+button{ -webkit-tap-highlight-color:transparent}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid #80b29d;outline-offset:2px}
+@media(max-width:768px){
+ .left{width:100%;border-right:0}
+ .right{position:fixed;inset:0;z-index:20}
+ .chat-header{min-height:56px}
+ .backBtn{display:flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:11px;background:#f1f5f2;font-size:20px}
+ #msgs{padding:14px 12px}
+ .bubble{max-width:84%}
+ .bottom-nav{padding-bottom:max(env(safe-area-inset-bottom),6px)}
+}
