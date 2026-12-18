@@ -108,11 +108,11 @@
                   <span>Wallpaper, Night Mode, Theme</span>
                 </div>
               </button>
-              <button class="settings-row" onclick="showToast('Privacy controls coming soon')">
+              <button class="settings-row" onclick="openPrivacySettings()">
                 <span class="s-icon green">🔑</span>
                 <div class="s-text">
                   <strong>Privacy & Security</strong>
-                  <span>Last Seen, Devices, Passkeys</span>
+                  <span>Last Seen, Profile photo, Read receipts</span>
                 </div>
               </button>
               <button class="settings-row" onclick="openNotificationSettings()">
@@ -122,39 +122,39 @@
                   <span>Sounds, Calls, Badges</span>
                 </div>
               </button>
-              <button class="settings-row" onclick="showToast('Media download settings saved locally')">
+              <button class="settings-row" onclick="openDataSettings()">
                 <span class="s-icon teal">💾</span>
                 <div class="s-text">
                   <strong>Data and Storage</strong>
-                  <span>Media download settings</span>
+                  <span>Media download, clear cache</span>
                 </div>
               </button>
-              <button class="settings-row" onclick="showToast('Chat folders coming soon')">
+              <button class="settings-row" onclick="openFoldersSettings()">
                 <span class="s-icon cyan">📁</span>
                 <div class="s-text">
                   <strong>Chat Folders</strong>
                   <span>Sort chats into folders</span>
                 </div>
               </button>
-              <button class="settings-row" onclick="showToast('This device only')">
+              <button class="settings-row" onclick="openDevicesSettings()">
                 <span class="s-icon indigo">💻</span>
                 <div class="s-text">
                   <strong>Devices</strong>
-                  <span>Manage connected devices</span>
+                  <span>This device session</span>
                 </div>
               </button>
-              <button class="settings-row" onclick="showToast('Power saving: system handles this')">
+              <button class="settings-row" onclick="openPowerSettings()">
                 <span class="s-icon amber">🔋</span>
                 <div class="s-text">
                   <strong>Power Saving</strong>
-                  <span>Reduce power usage on low charge</span>
+                  <span>Reduce background activity</span>
                 </div>
               </button>
-              <button class="settings-row" onclick="showToast('Language: English')">
+              <button class="settings-row" onclick="openLanguageSettings()">
                 <span class="s-icon purple">🌐</span>
                 <div class="s-text">
                   <strong>Language</strong>
-                  <span>English</span>
+                  <span id="langLabel">English</span>
                 </div>
               </button>
               <button class="settings-row danger" onclick="logout()">
@@ -396,6 +396,190 @@
     </div>
   </div>
 
+  <!-- Privacy settings -->
+  <div id="privacySettingsModal" class="modal">
+    <div class="modal-card">
+      <header class="modal-header">
+        <span>Privacy & Security</span>
+        <button class="icon-btn" onclick="closePrivacySettings()">✕</button>
+      </header>
+      <div class="modal-body">
+        <p class="muted small" style="margin-bottom:12px">Who can see your info</p>
+        <div class="setting-block">
+          <h4 class="block-title">Last seen & online</h4>
+          <select class="field" id="privacyLastSeen" onchange="savePrivacyPrefs()">
+            <option value="everyone">Everyone</option>
+            <option value="contacts">My contacts only</option>
+            <option value="nobody">Nobody</option>
+          </select>
+        </div>
+        <div class="setting-block">
+          <h4 class="block-title">Profile photo</h4>
+          <select class="field" id="privacyPhoto" onchange="savePrivacyPrefs()">
+            <option value="everyone">Everyone</option>
+            <option value="contacts">My contacts only</option>
+            <option value="nobody">Nobody</option>
+          </select>
+        </div>
+        <div class="setting-block">
+          <h4 class="block-title">About</h4>
+          <select class="field" id="privacyAbout" onchange="savePrivacyPrefs()">
+            <option value="everyone">Everyone</option>
+            <option value="contacts">My contacts only</option>
+            <option value="nobody">Nobody</option>
+          </select>
+        </div>
+        <label class="toggle-row">
+          <span>Read receipts</span>
+          <input type="checkbox" id="privacyReadReceipts" checked onchange="savePrivacyPrefs()">
+        </label>
+        <label class="toggle-row">
+          <span>Show online status</span>
+          <input type="checkbox" id="privacyShowOnline" checked onchange="savePrivacyPrefs()">
+        </label>
+        <button class="btn btn-primary" style="margin-top:16px" onclick="closePrivacySettings()">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Data & Storage -->
+  <div id="dataSettingsModal" class="modal">
+    <div class="modal-card">
+      <header class="modal-header">
+        <span>Data and Storage</span>
+        <button class="icon-btn" onclick="closeDataSettings()">✕</button>
+      </header>
+      <div class="modal-body">
+        <h4 class="block-title">Auto-download media</h4>
+        <label class="toggle-row">
+          <span>Photos</span>
+          <input type="checkbox" id="dlPhotos" checked onchange="saveDataPrefs()">
+        </label>
+        <label class="toggle-row">
+          <span>Audio</span>
+          <input type="checkbox" id="dlAudio" checked onchange="saveDataPrefs()">
+        </label>
+        <label class="toggle-row">
+          <span>Documents</span>
+          <input type="checkbox" id="dlDocs" onchange="saveDataPrefs()">
+        </label>
+        <label class="toggle-row">
+          <span>Use less data (compress images)</span>
+          <input type="checkbox" id="dlCompress" onchange="saveDataPrefs()">
+        </label>
+        <div style="margin-top:20px">
+          <p class="muted small" id="cacheInfo">Local cache size: calculating…</p>
+          <button class="btn btn-primary" style="margin-top:10px;background:#b33a4a" onclick="clearLocalCache()">Clear local cache</button>
+        </div>
+        <button class="btn btn-primary" style="margin-top:12px" onclick="closeDataSettings()">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Chat Folders -->
+  <div id="foldersSettingsModal" class="modal">
+    <div class="modal-card">
+      <header class="modal-header">
+        <span>Chat Folders</span>
+        <button class="icon-btn" onclick="closeFoldersSettings()">✕</button>
+      </header>
+      <div class="modal-body">
+        <p class="muted small">Create folders to organise chats on this device.</p>
+        <div id="foldersList" style="margin:12px 0"></div>
+        <input class="field" id="newFolderName" placeholder="New folder name">
+        <button class="btn btn-primary" onclick="createFolder()">Add folder</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Devices -->
+  <div id="devicesSettingsModal" class="modal">
+    <div class="modal-card">
+      <header class="modal-header">
+        <span>Devices</span>
+        <button class="icon-btn" onclick="closeDevicesSettings()">✕</button>
+      </header>
+      <div class="modal-body">
+        <div class="info-row" style="padding:12px 0;border-bottom:1px solid var(--border)">
+          <span class="info-label">This device</span>
+          <span class="info-value" id="deviceInfo">Browser session</span>
+        </div>
+        <p class="muted small" style="margin-top:12px">Session started: <span id="sessionStarted">—</span></p>
+        <button class="btn btn-primary" style="margin-top:16px;background:#b33a4a" onclick="logout();closeDevicesSettings()">Log out this device</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Power saving -->
+  <div id="powerSettingsModal" class="modal">
+    <div class="modal-card">
+      <header class="modal-header">
+        <span>Power Saving</span>
+        <button class="icon-btn" onclick="closePowerSettings()">✕</button>
+      </header>
+      <div class="modal-body">
+        <label class="toggle-row">
+          <span>Reduce status auto-play</span>
+          <input type="checkbox" id="powerStatus" onchange="savePowerPrefs()">
+        </label>
+        <label class="toggle-row">
+          <span>Less frequent presence updates</span>
+          <input type="checkbox" id="powerPresence" onchange="savePowerPrefs()">
+        </label>
+        <label class="toggle-row">
+          <span>Pause animations</span>
+          <input type="checkbox" id="powerAnim" onchange="savePowerPrefs()">
+        </label>
+        <button class="btn btn-primary" style="margin-top:16px" onclick="closePowerSettings()">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Language -->
+  <div id="languageSettingsModal" class="modal">
+    <div class="modal-card">
+      <header class="modal-header">
+        <span>Language</span>
+        <button class="icon-btn" onclick="closeLanguageSettings()">✕</button>
+      </header>
+      <div class="modal-body">
+        <select class="field" id="langSelect" onchange="saveLanguage()">
+          <option value="en">English</option>
+          <option value="fr">Français</option>
+          <option value="es">Español</option>
+          <option value="pt">Português</option>
+          <option value="ha">Hausa</option>
+          <option value="yo">Yorùbá</option>
+          <option value="ig">Igbo</option>
+        </select>
+        <p class="muted small" style="margin-top:10px">UI labels stay in English for now; preference is saved for future localisation.</p>
+        <button class="btn btn-primary" style="margin-top:12px" onclick="closeLanguageSettings()">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Text status -->
+  <div id="textStatusModal" class="modal">
+    <div class="modal-card">
+      <header class="modal-header">
+        <span>Text Status</span>
+        <button class="icon-btn" onclick="closeTextStatus()">✕</button>
+      </header>
+      <div class="modal-body">
+        <textarea class="field" id="textStatusInput" rows="4" placeholder="What's on your mind?" style="resize:vertical;min-height:100px"></textarea>
+        <div class="color-grid" style="margin:12px 0" id="statusBgColors">
+          <button type="button" class="color-swatch" style="background:#00a884" data-bg="#00a884" onclick="pickStatusBg('#00a884')"></button>
+          <button type="button" class="color-swatch" style="background:#128c7e" data-bg="#128c7e" onclick="pickStatusBg('#128c7e')"></button>
+          <button type="button" class="color-swatch" style="background:#075e54" data-bg="#075e54" onclick="pickStatusBg('#075e54')"></button>
+          <button type="button" class="color-swatch" style="background:#34b7f1" data-bg="#34b7f1" onclick="pickStatusBg('#34b7f1')"></button>
+          <button type="button" class="color-swatch" style="background:#7c4dff" data-bg="#7c4dff" onclick="pickStatusBg('#7c4dff')"></button>
+          <button type="button" class="color-swatch" style="background:#e91e63" data-bg="#e91e63" onclick="pickStatusBg('#e91e63')"></button>
+        </div>
+        <button class="btn btn-primary" onclick="postTextStatus()">Post status</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Create Group -->
   <div id="createGroupModal" class="modal">
     <div class="modal-card">
@@ -468,7 +652,17 @@
       <div class="sv-user" id="svUser"></div>
     </div>
     <div class="sv-body" id="svBody"></div>
-    <div class="sv-footer">Tap to skip</div>
+    <div class="sv-footer">
+      <span>Tap to skip</span>
+      <button type="button" class="sv-viewers-btn" id="svViewersBtn" onclick="showStatusViewers()" style="display:none">👁 Viewers</button>
+    </div>
+    <div id="svViewersPanel" class="sv-viewers-panel hidden">
+      <div class="sv-viewers-head">
+        <strong>Viewed by</strong>
+        <button class="icon-btn" onclick="hideStatusViewers()">✕</button>
+      </div>
+      <div id="svViewersList"></div>
+    </div>
   </div>
 
   <div id="toast" class="toast"></div>
