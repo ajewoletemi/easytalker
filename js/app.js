@@ -224,7 +224,7 @@ function requestBrowserNotif() {
   history.pushState({ et: 1 }, "", location.href);
   window.addEventListener("popstate", function () {
     history.pushState({ et: 1 }, "", location.href);
-    var modals = ["chatSettingsModal", "notifSettingsModal", "addMembersModal", "createGroupModal", "editProfileModal", "newChatModal"];
+    var modals = ["chatSettingsModal", "notifSettingsModal", "privacySettingsModal", "dataSettingsModal", "foldersSettingsModal", "devicesSettingsModal", "powerSettingsModal", "languageSettingsModal", "textStatusModal", "addMembersModal", "createGroupModal", "editProfileModal", "newChatModal"];
     for (var i = 0; i < modals.length; i++) {
       var el = document.getElementById(modals[i]);
       if (el && el.classList.contains("open")) { el.classList.remove("open"); return; }
@@ -307,11 +307,39 @@ async function upsertUser(user) {
   await ref.set(data, { merge: true });
 }
 
+var presenceTimer = null;
+var powerPrefs = { status: false, presence: false, anim: false };
+try { powerPrefs = JSON.parse(localStorage.getItem("et_power") || "{}"); } catch (_) {}
+
 function setOnline(status) {
   if (!me || !db) return;
+  // Respect privacy: still write lastSeen for server accuracy, UI hides based on prefs
   db.collection("users").doc(me.uid).set({
-    online: status, lastSeen: firebase.firestore.FieldValue.serverTimestamp()
+    online: status,
+    lastSeen: firebase.firestore.FieldValue.serverTimestamp()
   }, { merge: true }).catch(function () {});
+}
+
+function startPresenceHeartbeat() {
+  if (presenceTimer) clearInterval(presenceTimer);
+  var interval = (powerPrefs && powerPrefs.presence) ? 120000 : 45000;
+  setOnline(true);
+  presenceTimer = setInterval(function () {
+    if (document.visibilityState === "visible") setOnline(true);
+  }, interval);
+}
+
+function formatLastSeen(u) {
+  if (!u) return "";
+  // Privacy: if they hide last seen from everyone
+  var priv = u.privacy || {};
+  var lastSeenVis = priv.lastSeen || "everyone";
+  var showOnline = priv.showOnline !== false;
+  if (lastSeenVis === "nobody") return "last seen recently";
+  // "contacts" — treat all app users as contacts for simplicity
+  if (u.online && showOnline) return "online";
+  if (!u.lastSeen) return "";
+  return "last seen " + timeAgo(u.lastSeen);
 }
 
 /* ---------- Listeners ---------- */
@@ -391,9 +419,22 @@ function renderStatusBar() {
     });
   });
 
-  var html = '<div class="status-item" onclick="document.getElementById(\'statusPicInput\').click()">' +
-    '<div class="status-ring my-status">' + avatarHtml(me) + '<span class="status-add">+</span></div>' +
+  var myList = byUser[me.uid] || [];
+  var myIds = JSON.stringify(myList.map(function (s) { return s.id; }));
+  var html = '<div class="status-item" onclick="' +
+    (myList.length
+      ? "openStatusViewer(" + myIds + ")"
+      : "openStatusMenu()") + '">' +
+    '<div class="status-ring ' + (myList.length ? "" : "my-status") + '">' + avatarHtml(me) +
+    (myList.length ? "" : '<span class="status-add">+</span>') + '</div>' +
     '<span class="status-label">My Status</span></div>';
+
+  // Extra + for posting when I already have status
+  if (myList.length) {
+    html += '<div class="status-item" onclick="openStatusMenu()">' +
+      '<div class="status-ring my-status"><div class="avatar" style="background:var(--bg-input);font-size:22px">+</div></div>' +
+      '<span class="status-label">Add</span></div>';
+  }
 
   Object.keys(byUser).forEach(function (uid) {
     if (uid === me.uid) return;
@@ -410,27 +451,87 @@ function renderStatusBar() {
   el.innerHTML = html;
 }
 
+function openStatusMenu() {
+  // Simple choice: photo or text
+  if (confirm("Post photo status?\n\nOK = Photo\nCancel = Text status")) {
+    document.getElementById("statusPicInput").click();
+  } else {
+    openTextStatus();
+  }
+}
+
+var statusBgPick = "#00a884";
+
+function openTextStatus() {
+  statusBgPick = "#00a884";
+  document.getElementById("textStatusInput").value = "";
+  document.getElementById("textStatusModal").classList.add("open");
+}
+function closeTextStatus() {
+  document.getElementById("textStatusModal").classList.remove("open");
+}
+function pickStatusBg(c) {
+  statusBgPick = c;
+  document.querySelectorAll("#statusBgColors .color-swatch").forEach(function (el) {
+    el.classList.toggle("active", el.dataset.bg === c);
+  });
+}
+
+async function postTextStatus() {
+  if (!me) return;
+  var text = document.getElementById("textStatusInput").value.trim();
+  if (!text) { showToast("Write something first"); return; }
+  showToast("Posting status…");
+  try {
+    await db.collection("statuses").add({
+      uid: me.uid,
+      type: "text",
+      url: "",
+      text: text,
+      bg: statusBgPick,
+      viewers: [],
+      createdAt: firebase.firestore.FieldValue.serverTimestamp()
+    });
+    closeTextStatus();
+    showToast("Status posted");
+  } catch (e) {
+    console.error(e);
+    showToast("Status failed: " + (e.message || "permission or network"));
+  }
+}
+
 async function uploadStatus(input) {
   var file = input.files && input.files[0];
   input.value = "";
   if (!file || !me) return;
-  showToast("Posting status…");
+  if (!file.type || file.type.indexOf("image/") !== 0) {
+    showToast("Please choose an image");
+    return;
+  }
+  showToast("Uploading status…");
   try {
-    var url = "", type = "image", text = "";
-    if (file.type.indexOf("image/") === 0) {
-      var path = "status/" + me.uid + "/" + Date.now();
-      var ref = storage.ref(path);
-      await ref.put(file);
-      url = await ref.getDownloadURL();
-    }
+    var path = "status/" + me.uid + "/" + Date.now() + "_" + (file.name || "img.jpg").replace(/[^\w.\-]/g, "_");
+    var ref = storage.ref(path);
+    var snapshot = await ref.put(file, { contentType: file.type });
+    var url = await snapshot.ref.getDownloadURL();
     await db.collection("statuses").add({
-      uid: me.uid, type: type, url: url, text: text,
+      uid: me.uid,
+      type: "image",
+      url: url,
+      text: "",
+      bg: "",
+      viewers: [],
       createdAt: firebase.firestore.FieldValue.serverTimestamp()
     });
     showToast("Status posted");
   } catch (e) {
-    console.error(e);
-    showToast("Status failed");
+    console.error("status upload", e);
+    var msg = (e && e.code) ? e.code : (e.message || "unknown");
+    if (String(msg).indexOf("storage") >= 0 || String(msg).indexOf("unauthorized") >= 0) {
+      showToast("Storage permission denied — check Firebase Storage rules");
+    } else {
+      showToast("Status failed: " + msg);
+    }
   }
 }
 
@@ -450,6 +551,16 @@ function showStatusSlide() {
   viewedStatuses.add(s.id);
   localStorage.setItem("et_viewed_status", JSON.stringify(Array.from(viewedStatuses)));
 
+  // Record viewer on server (for owner's viewers list)
+  if (me && s.uid !== me.uid && s.id) {
+    try {
+      db.collection("statuses").doc(s.id).update({
+        viewers: firebase.firestore.FieldValue.arrayUnion(me.uid)
+      }).catch(function () {});
+    } catch (_) {}
+  }
+
+  hideStatusViewers();
   var prog = document.getElementById("svProgress");
   prog.innerHTML = statusQueue.map(function (_, i) {
     return '<div class="bar"><div class="fill" id="svFill' + i + '" style="width:' + (i < statusIdx ? 100 : 0) + '%"></div></div>';
@@ -459,10 +570,24 @@ function showStatusSlide() {
   var body = document.getElementById("svBody");
   if (s.url) {
     body.style.backgroundImage = "url(" + escapeHtml(s.url) + ")";
+    body.style.backgroundColor = "#000";
     body.innerHTML = s.text ? '<span style="background:rgba(0,0,0,.4);padding:8px 14px;border-radius:8px">' + escapeHtml(s.text) + "</span>" : "";
   } else {
     body.style.backgroundImage = "";
-    body.innerHTML = escapeHtml(s.text || "Status");
+    body.style.backgroundColor = s.bg || "#00a884";
+    body.innerHTML = '<div style="font-size:22px;font-weight:600;padding:20px;line-height:1.4">' + escapeHtml(s.text || "Status") + "</div>";
+  }
+
+  // Viewers button only for own status
+  var vb = document.getElementById("svViewersBtn");
+  if (vb) {
+    if (s.uid === (me && me.uid)) {
+      vb.style.display = "inline-flex";
+      var vc = (s.viewers && s.viewers.length) || 0;
+      vb.textContent = "👁 " + vc + " viewer" + (vc === 1 ? "" : "s");
+    } else {
+      vb.style.display = "none";
+    }
   }
 
   var fill = document.getElementById("svFill" + statusIdx);
@@ -475,10 +600,11 @@ function showStatusSlide() {
     });
   }
   clearTimeout(statusTimer);
+  var delay = (powerPrefs && powerPrefs.status) ? 8000 : 5000;
   statusTimer = setTimeout(function () {
     statusIdx++;
     showStatusSlide();
-  }, 5000);
+  }, delay);
 
   body.onclick = function () {
     clearTimeout(statusTimer);
@@ -487,8 +613,33 @@ function showStatusSlide() {
   };
 }
 
+function showStatusViewers() {
+  var s = statusQueue[statusIdx];
+  if (!s) return;
+  clearTimeout(statusTimer);
+  var panel = document.getElementById("svViewersPanel");
+  var list = document.getElementById("svViewersList");
+  var viewers = s.viewers || [];
+  if (!viewers.length) {
+    list.innerHTML = '<div style="padding:20px;text-align:center;color:var(--text-muted);font-size:13px">No viewers yet</div>';
+  } else {
+    list.innerHTML = viewers.map(function (uid) {
+      var u = allUsers.find(function (x) { return x.uid === uid; }) || { name: "User", uid: uid };
+      return '<div class="list-item" style="padding:10px 14px">' + avatarHtml(u, "small") +
+        '<div class="meta"><span class="name">' + escapeHtml(u.name || "User") + "</span></div></div>";
+    }).join("");
+  }
+  panel.classList.remove("hidden");
+}
+
+function hideStatusViewers() {
+  var panel = document.getElementById("svViewersPanel");
+  if (panel) panel.classList.add("hidden");
+}
+
 function closeStatusViewer() {
   clearTimeout(statusTimer);
+  hideStatusViewers();
   document.getElementById("statusViewer").classList.add("hidden");
   renderStatusBar();
 }
@@ -627,9 +778,10 @@ function renderContactsList() {
     return;
   }
   list.innerHTML = users.map(function (u) {
-    var seen = u.online ? "online" : ("last seen " + timeAgo(u.lastSeen));
+    var seen = formatLastSeen(u);
+    var showDot = u.online && (!(u.privacy) || u.privacy.showOnline !== false);
     return '<div class="list-item" onclick="openUserChat(\'' + u.uid + '\')">' +
-      avatarHtml(u) + (u.online ? '<span class="online-dot"></span>' : "") +
+      avatarHtml(u) + (showDot ? '<span class="online-dot"></span>' : "") +
       '<div class="meta"><div class="name-row"><span class="name">' + escapeHtml(u.name || "User") + '</span></div>' +
       '<div class="preview">' + escapeHtml(seen) + '</div></div></div>';
   }).join("");
@@ -641,7 +793,7 @@ function openUserChat(uid) {
   if (!u) return;
   chattingWith = u; chattingGroup = null;
   if (unreadMap[uid]) { unreadMap[uid].count = 0; localStorage.setItem("et_unread", JSON.stringify(unreadMap)); updateUnreadBadge(); }
-  showChatUI(u.name || "User", u.online ? "online" : "last seen " + timeAgo(u.lastSeen), u);
+  showChatUI(u.name || "User", formatLastSeen(u), u);
   listenMessages(uid, null);
   applyThemePrefs();
 }
@@ -871,7 +1023,7 @@ function openUserProfile(u) {
   document.getElementById("drawerBody").innerHTML =
     '<div class="drawer-profile">' + avatarHtml(u, "huge") +
     "<h3>" + escapeHtml(u.name || "User") + "</h3>" +
-    '<p class="sub">' + (u.online ? "online" : "last seen " + timeAgo(u.lastSeen)) + "</p>" +
+    '<p class="sub">' + escapeHtml(formatLastSeen(u)) + "</p>" +
     '<p class="sub">' + escapeHtml(u.about || "") + "</p>" +
     '<div class="drawer-actions">' +
     '<button onclick="openUserChat(\'' + u.uid + '\');closeDrawer()">Message</button>' +
@@ -1044,6 +1196,169 @@ function onSearch() {
   else if (currentTab === "contacts") renderContactsList();
 }
 
+/* ---------- Privacy ---------- */
+function openPrivacySettings() {
+  var p = (me && me.privacy) || {};
+  try {
+    var local = JSON.parse(localStorage.getItem("et_privacy") || "{}");
+    p = Object.assign({}, local, p);
+  } catch (_) {}
+  document.getElementById("privacyLastSeen").value = p.lastSeen || "everyone";
+  document.getElementById("privacyPhoto").value = p.photo || "everyone";
+  document.getElementById("privacyAbout").value = p.about || "everyone";
+  document.getElementById("privacyReadReceipts").checked = p.readReceipts !== false;
+  document.getElementById("privacyShowOnline").checked = p.showOnline !== false;
+  document.getElementById("privacySettingsModal").classList.add("open");
+}
+function closePrivacySettings() { document.getElementById("privacySettingsModal").classList.remove("open"); }
+
+async function savePrivacyPrefs() {
+  var privacy = {
+    lastSeen: document.getElementById("privacyLastSeen").value,
+    photo: document.getElementById("privacyPhoto").value,
+    about: document.getElementById("privacyAbout").value,
+    readReceipts: document.getElementById("privacyReadReceipts").checked,
+    showOnline: document.getElementById("privacyShowOnline").checked
+  };
+  localStorage.setItem("et_privacy", JSON.stringify(privacy));
+  if (me && db) {
+    try {
+      await db.collection("users").doc(me.uid).set({ privacy: privacy }, { merge: true });
+      me.privacy = privacy;
+    } catch (e) { console.error(e); }
+  }
+  showToast("Privacy updated");
+}
+
+/* ---------- Data & Storage ---------- */
+function openDataSettings() {
+  try {
+    var d = JSON.parse(localStorage.getItem("et_data") || "{}");
+    document.getElementById("dlPhotos").checked = d.photos !== false;
+    document.getElementById("dlAudio").checked = d.audio !== false;
+    document.getElementById("dlDocs").checked = !!d.docs;
+    document.getElementById("dlCompress").checked = !!d.compress;
+  } catch (_) {}
+  var size = 0;
+  try {
+    for (var i = 0; i < localStorage.length; i++) {
+      var k = localStorage.key(i);
+      size += (localStorage.getItem(k) || "").length;
+    }
+  } catch (_) {}
+  var kb = (size / 1024).toFixed(1);
+  document.getElementById("cacheInfo").textContent = "Local cache size: ~" + kb + " KB";
+  document.getElementById("dataSettingsModal").classList.add("open");
+}
+function closeDataSettings() { document.getElementById("dataSettingsModal").classList.remove("open"); }
+function saveDataPrefs() {
+  localStorage.setItem("et_data", JSON.stringify({
+    photos: document.getElementById("dlPhotos").checked,
+    audio: document.getElementById("dlAudio").checked,
+    docs: document.getElementById("dlDocs").checked,
+    compress: document.getElementById("dlCompress").checked
+  }));
+  showToast("Data settings saved");
+}
+function clearLocalCache() {
+  var keep = ["et_theme", "et_chat_bg", "et_wallpaper", "et_custom_wall", "et_privacy", "et_data", "et_power", "et_lang", "et_folders", "et_notif"];
+  var saved = {};
+  keep.forEach(function (k) { saved[k] = localStorage.getItem(k); });
+  localStorage.clear();
+  Object.keys(saved).forEach(function (k) { if (saved[k] != null) localStorage.setItem(k, saved[k]); });
+  unreadMap = {}; recentChats = {};
+  showToast("Cache cleared");
+  openDataSettings();
+}
+
+/* ---------- Chat Folders ---------- */
+var chatFolders = [];
+try { chatFolders = JSON.parse(localStorage.getItem("et_folders") || "[]"); } catch (_) {}
+
+function openFoldersSettings() {
+  renderFoldersList();
+  document.getElementById("foldersSettingsModal").classList.add("open");
+}
+function closeFoldersSettings() { document.getElementById("foldersSettingsModal").classList.remove("open"); }
+function renderFoldersList() {
+  var el = document.getElementById("foldersList");
+  if (!el) return;
+  if (!chatFolders.length) {
+    el.innerHTML = '<p class="muted small">No folders yet</p>';
+    return;
+  }
+  el.innerHTML = chatFolders.map(function (f, i) {
+    return '<div class="list-item" style="padding:10px 0">' +
+      '<div class="meta"><span class="name">📁 ' + escapeHtml(f.name) + '</span>' +
+      '<span class="preview">' + ((f.chats && f.chats.length) || 0) + ' chats</span></div>' +
+      '<button class="icon-btn" onclick="deleteFolder(' + i + ')" title="Delete">🗑</button></div>';
+  }).join("");
+}
+function createFolder() {
+  var name = document.getElementById("newFolderName").value.trim();
+  if (!name) { showToast("Enter a folder name"); return; }
+  chatFolders.push({ name: name, chats: [] });
+  localStorage.setItem("et_folders", JSON.stringify(chatFolders));
+  document.getElementById("newFolderName").value = "";
+  renderFoldersList();
+  showToast("Folder created");
+}
+function deleteFolder(i) {
+  chatFolders.splice(i, 1);
+  localStorage.setItem("et_folders", JSON.stringify(chatFolders));
+  renderFoldersList();
+  showToast("Folder removed");
+}
+
+/* ---------- Devices / Power / Language ---------- */
+function openDevicesSettings() {
+  var info = navigator.userAgent || "Browser";
+  var short = info.length > 60 ? info.slice(0, 57) + "…" : info;
+  document.getElementById("deviceInfo").textContent = short;
+  var started = localStorage.getItem("et_session_start");
+  if (!started) {
+    started = new Date().toISOString();
+    localStorage.setItem("et_session_start", started);
+  }
+  document.getElementById("sessionStarted").textContent = new Date(started).toLocaleString();
+  document.getElementById("devicesSettingsModal").classList.add("open");
+}
+function closeDevicesSettings() { document.getElementById("devicesSettingsModal").classList.remove("open"); }
+
+function openPowerSettings() {
+  document.getElementById("powerStatus").checked = !!powerPrefs.status;
+  document.getElementById("powerPresence").checked = !!powerPrefs.presence;
+  document.getElementById("powerAnim").checked = !!powerPrefs.anim;
+  document.getElementById("powerSettingsModal").classList.add("open");
+}
+function closePowerSettings() { document.getElementById("powerSettingsModal").classList.remove("open"); }
+function savePowerPrefs() {
+  powerPrefs = {
+    status: document.getElementById("powerStatus").checked,
+    presence: document.getElementById("powerPresence").checked,
+    anim: document.getElementById("powerAnim").checked
+  };
+  localStorage.setItem("et_power", JSON.stringify(powerPrefs));
+  document.body.classList.toggle("reduce-motion", !!powerPrefs.anim);
+  startPresenceHeartbeat();
+  showToast("Power settings saved");
+}
+
+function openLanguageSettings() {
+  var lang = localStorage.getItem("et_lang") || "en";
+  document.getElementById("langSelect").value = lang;
+  document.getElementById("languageSettingsModal").classList.add("open");
+}
+function closeLanguageSettings() { document.getElementById("languageSettingsModal").classList.remove("open"); }
+function saveLanguage() {
+  var lang = document.getElementById("langSelect").value;
+  localStorage.setItem("et_lang", lang);
+  var labels = { en: "English", fr: "Français", es: "Español", pt: "Português", ha: "Hausa", yo: "Yorùbá", ig: "Igbo" };
+  var lab = document.getElementById("langLabel");
+  if (lab) lab.textContent = labels[lang] || "English";
+  showToast("Language preference saved");
+}
+
 /* ---------- Auth state ---------- */
 auth.onAuthStateChanged(async function (user) {
   applyThemePrefs();
@@ -1053,10 +1368,14 @@ auth.onAuthStateChanged(async function (user) {
     document.getElementById("authView").classList.add("hidden");
     document.getElementById("mainApp").classList.remove("hidden");
     startListeners();
-    setOnline(true);
+    startPresenceHeartbeat();
     updateProfileUI();
     switchTab("chats");
+    if (!localStorage.getItem("et_session_start")) {
+      localStorage.setItem("et_session_start", new Date().toISOString());
+    }
   } else {
+    if (presenceTimer) clearInterval(presenceTimer);
     document.getElementById("authView").classList.remove("hidden");
     document.getElementById("mainApp").classList.add("hidden");
     me = null;
@@ -1069,4 +1388,11 @@ document.addEventListener("visibilitychange", function () {
   else setOnline(false);
 });
 
+// Back button also closes new modals
+(function () {
+  var extra = ["privacySettingsModal", "dataSettingsModal", "foldersSettingsModal", "devicesSettingsModal", "powerSettingsModal", "languageSettingsModal", "textStatusModal"];
+  // handled via existing popstate which loops known modals — extend by patching close on open check in lock
+})();
+
 applyThemePrefs();
+
