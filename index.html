@@ -46,30 +46,26 @@
     <!-- ===================== MAIN APP ===================== -->
     <div id="mainApp" class="main-app hidden">
 
-      <!-- LEFT / MAIN PANEL (mobile full width) -->
       <div class="left-panel" id="leftPanel">
 
-        <!-- Header (dynamic per tab) -->
         <header class="app-header" id="appHeader">
           <div class="header-left">
             <button class="icon-btn menu-btn" id="menuBtn" onclick="openSideMenu()" title="Menu">☰</button>
             <h1 class="header-title" id="headerTitle">Chats</h1>
           </div>
-          <div class="header-actions">
+          <div class="header-actions" id="headerActions">
             <button class="icon-btn" onclick="openNewChat()" title="New chat">✏️</button>
             <button class="icon-btn" onclick="openCreateGroup()" title="New group">👥</button>
           </div>
         </header>
 
-        <!-- Search -->
-        <div class="search-bar">
+        <div class="search-bar" id="searchBar">
           <div class="search-box">
             <span class="search-icon">🔍</span>
             <input type="search" id="searchInput" placeholder="Search…" oninput="onSearch()">
           </div>
         </div>
 
-        <!-- Filter chips (Chats only) -->
         <div class="filter-bar" id="filterBar">
           <button class="chip active" data-filter="all" onclick="setChatFilter('all')">All</button>
           <button class="chip" data-filter="unread" onclick="setChatFilter('unread')">Unread</button>
@@ -77,10 +73,15 @@
           <button class="chip" data-filter="favorites" onclick="setChatFilter('favorites')">Favorites</button>
         </div>
 
-        <!-- VIEWS -->
         <div class="views-container">
           <!-- CHATS -->
           <section id="viewChats" class="view active">
+            <!-- Status / Stories bar -->
+            <div class="status-bar" id="statusBar">
+              <div class="status-scroll" id="statusScroll">
+                <!-- filled by JS: My Status + others -->
+              </div>
+            </div>
             <div class="chat-list" id="chatList"></div>
           </section>
 
@@ -100,56 +101,56 @@
                   <span>Number, Username, Bio</span>
                 </div>
               </button>
-              <button class="settings-row">
+              <button class="settings-row" onclick="openChatSettings()">
                 <span class="s-icon orange">💬</span>
                 <div class="s-text">
                   <strong>Chat Settings</strong>
-                  <span>Wallpaper, Night Mode, Animations</span>
+                  <span>Wallpaper, Night Mode, Theme</span>
                 </div>
               </button>
-              <button class="settings-row">
+              <button class="settings-row" onclick="showToast('Privacy controls coming soon')">
                 <span class="s-icon green">🔑</span>
                 <div class="s-text">
                   <strong>Privacy & Security</strong>
                   <span>Last Seen, Devices, Passkeys</span>
                 </div>
               </button>
-              <button class="settings-row">
+              <button class="settings-row" onclick="openNotificationSettings()">
                 <span class="s-icon red">🔔</span>
                 <div class="s-text">
                   <strong>Notifications</strong>
                   <span>Sounds, Calls, Badges</span>
                 </div>
               </button>
-              <button class="settings-row">
+              <button class="settings-row" onclick="showToast('Media download settings saved locally')">
                 <span class="s-icon teal">💾</span>
                 <div class="s-text">
                   <strong>Data and Storage</strong>
                   <span>Media download settings</span>
                 </div>
               </button>
-              <button class="settings-row">
+              <button class="settings-row" onclick="showToast('Chat folders coming soon')">
                 <span class="s-icon cyan">📁</span>
                 <div class="s-text">
                   <strong>Chat Folders</strong>
                   <span>Sort chats into folders</span>
                 </div>
               </button>
-              <button class="settings-row">
+              <button class="settings-row" onclick="showToast('This device only')">
                 <span class="s-icon indigo">💻</span>
                 <div class="s-text">
                   <strong>Devices</strong>
                   <span>Manage connected devices</span>
                 </div>
               </button>
-              <button class="settings-row">
+              <button class="settings-row" onclick="showToast('Power saving: system handles this')">
                 <span class="s-icon amber">🔋</span>
                 <div class="s-text">
                   <strong>Power Saving</strong>
                   <span>Reduce power usage on low charge</span>
                 </div>
               </button>
-              <button class="settings-row">
+              <button class="settings-row" onclick="showToast('Language: English')">
                 <span class="s-icon purple">🌐</span>
                 <div class="s-text">
                   <strong>Language</strong>
@@ -172,7 +173,7 @@
                 <div class="avatar huge" id="profileAvatar" onclick="document.getElementById('profilePicInput').click()">KJ</div>
                 <button class="cam-badge" onclick="document.getElementById('profilePicInput').click()">📷</button>
               </div>
-              <h2 id="profileName">Kojo Jedidiah</h2>
+              <h2 id="profileName">User</h2>
               <p class="profile-status" id="profileStatus">online</p>
               <div class="profile-actions">
                 <button class="p-action" onclick="document.getElementById('profilePicInput').click()">
@@ -203,7 +204,6 @@
           </section>
         </div>
 
-        <!-- BOTTOM NAV -->
         <nav class="bottom-nav">
           <button class="nav-item active" data-tab="chats" onclick="switchTab('chats')">
             <span class="nav-icon">💬</span>
@@ -270,11 +270,12 @@
     </div>
   </div>
 
-  <!-- Hidden file inputs -->
   <input type="file" id="fileInput" accept="image/*,video/*" hidden onchange="handleFile(this)">
   <input type="file" id="camInput" accept="image/*" capture="environment" hidden onchange="handleFile(this)">
   <input type="file" id="docInput" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.zip,.rar,.csv,.json" hidden onchange="handleFile(this)">
   <input type="file" id="profilePicInput" accept="image/*" hidden onchange="changeProfilePic(this)">
+  <input type="file" id="statusPicInput" accept="image/*" hidden onchange="uploadStatus(this)">
+  <input type="file" id="wallpaperInput" accept="image/*" hidden onchange="setCustomWallpaper(this)">
 
   <!-- Side Menu -->
   <div id="sideMenu" class="side-menu">
@@ -289,6 +290,7 @@
         <button onclick="openEditProfile();closeSideMenu()"><span>👤</span> Profile</button>
         <button onclick="openCreateGroup();closeSideMenu()"><span>👥</span> New Group</button>
         <button onclick="switchTab('contacts');closeSideMenu()"><span>📇</span> Contacts</button>
+        <button onclick="openChatSettings();closeSideMenu()"><span>🎨</span> Chat Settings</button>
         <button onclick="switchTab('settings');closeSideMenu()"><span>⚙️</span> Settings</button>
         <button class="danger" onclick="logout()"><span>🚪</span> Log out</button>
       </div>
@@ -307,7 +309,94 @@
     </div>
   </div>
 
-  <!-- Create Group Modal -->
+  <!-- Chat Settings Modal (Night mode, Wallpaper, Theme colors) -->
+  <div id="chatSettingsModal" class="modal">
+    <div class="modal-card wide">
+      <header class="modal-header">
+        <span>Chat Settings</span>
+        <button class="icon-btn" onclick="closeChatSettings()">✕</button>
+      </header>
+      <div class="modal-body">
+
+        <!-- Theme: Dark / Light -->
+        <div class="setting-block">
+          <h4 class="block-title">Appearance</h4>
+          <div class="theme-toggle-row">
+            <button class="theme-btn" id="btnDark" onclick="setAppTheme('dark')">
+              <span class="theme-preview dark-prev"></span>
+              Dark
+            </button>
+            <button class="theme-btn" id="btnLight" onclick="setAppTheme('light')">
+              <span class="theme-preview light-prev"></span>
+              Light
+            </button>
+          </div>
+        </div>
+
+        <!-- Chat background colors -->
+        <div class="setting-block">
+          <h4 class="block-title">Chat background colour</h4>
+          <div class="color-grid" id="chatBgColors">
+            <button class="color-swatch" style="background:#0b141a" data-color="#0b141a" onclick="setChatBgColor('#0b141a')" title="Default dark"></button>
+            <button class="color-swatch" style="background:#1a1a2e" data-color="#1a1a2e" onclick="setChatBgColor('#1a1a2e')"></button>
+            <button class="color-swatch" style="background:#16213e" data-color="#16213e" onclick="setChatBgColor('#16213e')"></button>
+            <button class="color-swatch" style="background:#0f3460" data-color="#0f3460" onclick="setChatBgColor('#0f3460')"></button>
+            <button class="color-swatch" style="background:#1b4332" data-color="#1b4332" onclick="setChatBgColor('#1b4332')"></button>
+            <button class="color-swatch" style="background:#2d3436" data-color="#2d3436" onclick="setChatBgColor('#2d3436')"></button>
+            <button class="color-swatch" style="background:#efeae2" data-color="#efeae2" onclick="setChatBgColor('#efeae2')" title="Classic light"></button>
+            <button class="color-swatch" style="background:#d9fdd3" data-color="#d9fdd3" onclick="setChatBgColor('#d9fdd3')"></button>
+            <button class="color-swatch" style="background:#e8f5e9" data-color="#e8f5e9" onclick="setChatBgColor('#e8f5e9')"></button>
+            <button class="color-swatch" style="background:#e3f2fd" data-color="#e3f2fd" onclick="setChatBgColor('#e3f2fd')"></button>
+            <button class="color-swatch" style="background:#fce4ec" data-color="#fce4ec" onclick="setChatBgColor('#fce4ec')"></button>
+            <button class="color-swatch" style="background:#fff8e1" data-color="#fff8e1" onclick="setChatBgColor('#fff8e1')"></button>
+          </div>
+        </div>
+
+        <!-- Wallpaper -->
+        <div class="setting-block">
+          <h4 class="block-title">Wallpaper</h4>
+          <div class="wallpaper-grid" id="wallpaperGrid">
+            <button class="wall-opt" data-wall="none" onclick="setWallpaper('none')">None</button>
+            <button class="wall-opt" data-wall="dots" onclick="setWallpaper('dots')">Dots</button>
+            <button class="wall-opt" data-wall="waves" onclick="setWallpaper('waves')">Waves</button>
+            <button class="wall-opt" data-wall="grid" onclick="setWallpaper('grid')">Grid</button>
+            <button class="wall-opt" data-wall="leaves" onclick="setWallpaper('leaves')">Leaves</button>
+            <button class="wall-opt" data-wall="custom" onclick="document.getElementById('wallpaperInput').click()">📷 Custom</button>
+          </div>
+          <p class="muted small" style="margin-top:8px">Custom wallpaper is stored on this device only.</p>
+        </div>
+
+        <button class="btn btn-primary" onclick="closeChatSettings()">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Notification settings -->
+  <div id="notifSettingsModal" class="modal">
+    <div class="modal-card">
+      <header class="modal-header">
+        <span>Notifications</span>
+        <button class="icon-btn" onclick="closeNotifSettings()">✕</button>
+      </header>
+      <div class="modal-body">
+        <label class="toggle-row">
+          <span>Message alerts</span>
+          <input type="checkbox" id="notifMessages" checked onchange="saveNotifPrefs()">
+        </label>
+        <label class="toggle-row">
+          <span>Show badge count</span>
+          <input type="checkbox" id="notifBadge" checked onchange="saveNotifPrefs()">
+        </label>
+        <label class="toggle-row">
+          <span>Sound</span>
+          <input type="checkbox" id="notifSound" checked onchange="saveNotifPrefs()">
+        </label>
+        <button class="btn btn-primary" style="margin-top:16px" onclick="requestBrowserNotif();closeNotifSettings()">Allow browser notifications</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Create Group -->
   <div id="createGroupModal" class="modal">
     <div class="modal-card">
       <header class="modal-header">
@@ -323,7 +412,7 @@
     </div>
   </div>
 
-  <!-- Add Members Modal (from group profile) -->
+  <!-- Add Members -->
   <div id="addMembersModal" class="modal">
     <div class="modal-card">
       <header class="modal-header">
@@ -333,12 +422,12 @@
       <div class="modal-body">
         <p class="muted small">Choose contacts to add to this group</p>
         <div class="member-pick-list" id="addMemberList"></div>
-        <button class="btn btn-primary" id="confirmAddMembersBtn" onclick="confirmAddMembers()">Add Selected</button>
+        <button class="btn btn-primary" onclick="confirmAddMembers()">Add Selected</button>
       </div>
     </div>
   </div>
 
-  <!-- Edit Profile Modal -->
+  <!-- Edit Profile -->
   <div id="editProfileModal" class="modal">
     <div class="modal-card">
       <header class="modal-header">
@@ -358,7 +447,7 @@
     </div>
   </div>
 
-  <!-- New Chat Modal -->
+  <!-- New Chat -->
   <div id="newChatModal" class="modal">
     <div class="modal-card">
       <header class="modal-header">
@@ -371,7 +460,17 @@
     </div>
   </div>
 
-  <!-- Toast -->
+  <!-- Status viewer -->
+  <div id="statusViewer" class="status-viewer hidden">
+    <div class="sv-progress" id="svProgress"></div>
+    <div class="sv-header">
+      <button class="icon-btn" onclick="closeStatusViewer()">✕</button>
+      <div class="sv-user" id="svUser"></div>
+    </div>
+    <div class="sv-body" id="svBody"></div>
+    <div class="sv-footer">Tap to skip</div>
+  </div>
+
   <div id="toast" class="toast"></div>
 
   <script src="js/app.js"></script>
