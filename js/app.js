@@ -1,7 +1,6 @@
 /* ============================================================
-   Easy Talkers — Classy Dark Rebuild
-   Firebase Auth + Firestore · Compact UI · Group add-members
-   Browser Back blocked · In-app navigation only
+   Easy Talkers — Classy Dark Rebuild + Chat Settings
+   Status bar · Dark/Light · Wallpaper · Theme colours
    ============================================================ */
 
 const firebaseConfig = {
@@ -28,9 +27,10 @@ try {
 let me = null;
 let allUsers = [];
 let groups = [];
+let statuses = [];
 let chattingWith = null;
 let chattingGroup = null;
-let unsubUsers = null, unsubGroups = null, unsubChat = null, unsubInbox = null;
+let unsubUsers = null, unsubGroups = null, unsubStatus = null, unsubChat = null, unsubInbox = null;
 let unreadMap = {};
 let recentChats = {};
 let favorites = new Set();
@@ -39,11 +39,18 @@ let chatFilter = "all";
 let mediaRecorder = null, audioChunks = [], isRecording = false;
 let pendingAddMembers = new Set();
 let currentGroupForAdd = null;
-let _seen = new Set();
+let viewedStatuses = new Set();
+let statusQueue = [], statusIdx = 0, statusTimer = null;
 
 try { unreadMap = JSON.parse(localStorage.getItem("et_unread") || "{}"); } catch (_) {}
 try { recentChats = JSON.parse(localStorage.getItem("et_recent") || "{}"); } catch (_) {}
 try { favorites = new Set(JSON.parse(localStorage.getItem("et_favorites") || "[]")); } catch (_) {}
+try { viewedStatuses = new Set(JSON.parse(localStorage.getItem("et_viewed_status") || "[]")); } catch (_) {}
+
+let appTheme = localStorage.getItem("et_theme") || "dark";
+let chatBgColor = localStorage.getItem("et_chat_bg") || "#0b141a";
+let chatWallpaper = localStorage.getItem("et_wallpaper") || "none";
+let customWallpaperData = localStorage.getItem("et_custom_wall") || "";
 
 /* ---------- Helpers ---------- */
 function showToast(m) {
@@ -55,11 +62,7 @@ function showToast(m) {
 
 function escapeHtml(s) {
   if (!s) return "";
-  return String(s)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
 function timeAgo(ts) {
@@ -87,9 +90,7 @@ function initials(name) {
 
 function avatarHtml(u, size = "") {
   const cls = "avatar " + size;
-  if (u && u.photoURL) {
-    return `<div class="${cls}"><img src="${escapeHtml(u.photoURL)}" alt=""></div>`;
-  }
+  if (u && u.photoURL) return `<div class="${cls}"><img src="${escapeHtml(u.photoURL)}" alt=""></div>`;
   const n = (u && (u.name || u.displayName)) || "?";
   return `<div class="${cls}">${escapeHtml(initials(n))}</div>`;
 }
@@ -103,60 +104,147 @@ function autoResize(el) {
 }
 
 function handleKey(e) {
-  if (e.key === "Enter" && !e.shiftKey) {
-    e.preventDefault();
-    sendMessage();
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); }
+}
+
+/* ---------- Theme / Wallpaper ---------- */
+function applyThemePrefs() {
+  document.body.classList.toggle("theme-light", appTheme === "light");
+  document.body.classList.toggle("theme-dark", appTheme !== "light");
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.content = appTheme === "light" ? "#f0f2f5" : "#0b141a";
+
+  const btnD = document.getElementById("btnDark");
+  const btnL = document.getElementById("btnLight");
+  if (btnD) btnD.classList.toggle("active", appTheme === "dark");
+  if (btnL) btnL.classList.toggle("active", appTheme === "light");
+
+  const msgs = document.getElementById("msgs");
+  if (msgs) {
+    msgs.style.backgroundColor = chatBgColor;
+    msgs.classList.remove("wall-dots", "wall-waves", "wall-grid", "wall-leaves");
+    if (chatWallpaper === "custom" && customWallpaperData) {
+      msgs.style.backgroundImage = "url(" + customWallpaperData + ")";
+      msgs.style.backgroundSize = "cover";
+      msgs.style.backgroundPosition = "center";
+    } else {
+      msgs.style.backgroundImage = "";
+      msgs.style.backgroundSize = "";
+      msgs.style.backgroundPosition = "";
+      if (chatWallpaper !== "none") msgs.classList.add("wall-" + chatWallpaper);
+    }
   }
+
+  document.querySelectorAll(".color-swatch").forEach(el => {
+    el.classList.toggle("active", el.dataset.color === chatBgColor);
+  });
+  document.querySelectorAll(".wall-opt").forEach(el => {
+    el.classList.toggle("active", el.dataset.wall === chatWallpaper);
+  });
+}
+
+function setAppTheme(t) {
+  appTheme = t;
+  localStorage.setItem("et_theme", t);
+  applyThemePrefs();
+  showToast(t === "light" ? "Light mode on" : "Dark mode on");
+}
+
+function setChatBgColor(c) {
+  chatBgColor = c;
+  localStorage.setItem("et_chat_bg", c);
+  applyThemePrefs();
+  showToast("Chat background updated");
+}
+
+function setWallpaper(w) {
+  chatWallpaper = w;
+  localStorage.setItem("et_wallpaper", w);
+  if (w !== "custom") {
+    customWallpaperData = "";
+    localStorage.removeItem("et_custom_wall");
+  }
+  applyThemePrefs();
+  showToast(w === "none" ? "Wallpaper cleared" : "Wallpaper set");
+}
+
+function setCustomWallpaper(input) {
+  const file = input.files && input.files[0];
+  input.value = "";
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = function () {
+    customWallpaperData = reader.result;
+    localStorage.setItem("et_custom_wall", customWallpaperData);
+    chatWallpaper = "custom";
+    localStorage.setItem("et_wallpaper", "custom");
+    applyThemePrefs();
+    showToast("Custom wallpaper set");
+  };
+  reader.readAsDataURL(file);
+}
+
+function openChatSettings() {
+  applyThemePrefs();
+  document.getElementById("chatSettingsModal").classList.add("open");
+}
+function closeChatSettings() {
+  document.getElementById("chatSettingsModal").classList.remove("open");
+}
+
+function openNotificationSettings() {
+  try {
+    const p = JSON.parse(localStorage.getItem("et_notif") || "{}");
+    document.getElementById("notifMessages").checked = p.messages !== false;
+    document.getElementById("notifBadge").checked = p.badge !== false;
+    document.getElementById("notifSound").checked = p.sound !== false;
+  } catch (_) {}
+  document.getElementById("notifSettingsModal").classList.add("open");
+}
+function closeNotifSettings() {
+  document.getElementById("notifSettingsModal").classList.remove("open");
+}
+function saveNotifPrefs() {
+  localStorage.setItem("et_notif", JSON.stringify({
+    messages: document.getElementById("notifMessages").checked,
+    badge: document.getElementById("notifBadge").checked,
+    sound: document.getElementById("notifSound").checked
+  }));
+  showToast("Notification prefs saved");
+}
+function requestBrowserNotif() {
+  if (!("Notification" in window)) { showToast("Not supported in this browser"); return; }
+  Notification.requestPermission().then(function (p) {
+    showToast(p === "granted" ? "Notifications allowed" : "Permission denied");
+  });
 }
 
 /* ---------- Browser Back lock ---------- */
 (function lockBrowserBack() {
   history.pushState({ et: 1 }, "", location.href);
-  window.addEventListener("popstate", function (e) {
+  window.addEventListener("popstate", function () {
     history.pushState({ et: 1 }, "", location.href);
-    // Close any open overlays first
-    if (document.getElementById("addMembersModal").classList.contains("open")) {
-      closeAddMembers();
-      return;
+    var modals = ["chatSettingsModal", "notifSettingsModal", "addMembersModal", "createGroupModal", "editProfileModal", "newChatModal"];
+    for (var i = 0; i < modals.length; i++) {
+      var el = document.getElementById(modals[i]);
+      if (el && el.classList.contains("open")) { el.classList.remove("open"); return; }
     }
-    if (document.getElementById("createGroupModal").classList.contains("open")) {
-      closeCreateGroup();
-      return;
-    }
-    if (document.getElementById("editProfileModal").classList.contains("open")) {
-      closeEditProfile();
-      return;
-    }
-    if (document.getElementById("newChatModal").classList.contains("open")) {
-      closeNewChat();
-      return;
-    }
-    if (document.getElementById("profileDrawer").classList.contains("open")) {
-      closeDrawer();
-      return;
-    }
-    if (document.getElementById("sideMenu").classList.contains("open")) {
-      closeSideMenu();
-      return;
-    }
-    // If chat is open on mobile, close it
-    const right = document.getElementById("rightPanel");
-    if (right.classList.contains("open") && window.innerWidth < 900) {
-      closeChat();
-      return;
-    }
-    // Otherwise stay on current tab — do nothing
+    var sv = document.getElementById("statusViewer");
+    if (sv && !sv.classList.contains("hidden")) { closeStatusViewer(); return; }
+    if (document.getElementById("profileDrawer").classList.contains("open")) { closeDrawer(); return; }
+    if (document.getElementById("sideMenu").classList.contains("open")) { closeSideMenu(); return; }
+    var right = document.getElementById("rightPanel");
+    if (right.classList.contains("open") && window.innerWidth < 900) { closeChat(); return; }
   });
 })();
 
-/* ---------- Auth UI ---------- */
+/* ---------- Auth ---------- */
 function showLogin() {
   document.getElementById("loginForm").classList.remove("hidden");
   document.getElementById("signupForm").classList.add("hidden");
   document.getElementById("authTitle").textContent = "Welcome Back";
   document.getElementById("authSub").textContent = "Sign in to start chatting";
 }
-
 function showSignup() {
   document.getElementById("loginForm").classList.add("hidden");
   document.getElementById("signupForm").classList.remove("hidden");
@@ -165,39 +253,30 @@ function showSignup() {
 }
 
 async function doLogin() {
-  const email = document.getElementById("loginEmail").value.trim();
-  const pass = document.getElementById("loginPass").value;
-  const msg = document.getElementById("loginMsg");
+  var email = document.getElementById("loginEmail").value.trim();
+  var pass = document.getElementById("loginPass").value;
+  var msg = document.getElementById("loginMsg");
   msg.textContent = "";
   if (!email || !pass) { msg.textContent = "Enter email and password"; return; }
-  try {
-    await auth.signInWithEmailAndPassword(email, pass);
-  } catch (e) {
-    msg.textContent = (e.message || "").replace("Firebase: ", "").replace(/\(auth\/.*\)/, "");
-  }
+  try { await auth.signInWithEmailAndPassword(email, pass); }
+  catch (e) { msg.textContent = (e.message || "").replace("Firebase: ", "").replace(/\(auth\/.*\)/, ""); }
 }
 
 async function doRegister() {
-  const name = document.getElementById("signupName").value.trim();
-  const email = document.getElementById("signupEmail").value.trim();
-  const pass = document.getElementById("signupPass").value;
-  const msg = document.getElementById("signupMsg");
+  var name = document.getElementById("signupName").value.trim();
+  var email = document.getElementById("signupEmail").value.trim();
+  var pass = document.getElementById("signupPass").value;
+  var msg = document.getElementById("signupMsg");
   msg.textContent = "";
   if (!name || !email || !pass) { msg.textContent = "All fields required"; return; }
   if (pass.length < 6) { msg.textContent = "Password must be at least 6 characters"; return; }
   try {
-    const cred = await auth.createUserWithEmailAndPassword(email, pass);
+    var cred = await auth.createUserWithEmailAndPassword(email, pass);
     await cred.user.updateProfile({ displayName: name });
     await db.collection("users").doc(cred.user.uid).set({
-      uid: cred.user.uid,
-      name,
-      email,
-      photoURL: "",
-      about: "Hey there! I am using Easy Talkers",
-      username: "",
-      createdAt: firebase.firestore.FieldValue.serverTimestamp(),
-      lastSeen: firebase.firestore.FieldValue.serverTimestamp(),
-      online: true
+      uid: cred.user.uid, name: name, email: email, photoURL: "", about: "Hey there! I am using Easy Talkers",
+      username: "", createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+      lastSeen: firebase.firestore.FieldValue.serverTimestamp(), online: true
     }, { merge: true });
   } catch (e) {
     msg.textContent = (e.message || "").replace("Firebase: ", "").replace(/\(auth\/.*\)/, "");
@@ -205,24 +284,19 @@ async function doRegister() {
 }
 
 function logout() {
-  [unsubUsers, unsubGroups, unsubChat, unsubInbox].forEach(fn => { if (fn) try { fn(); } catch (_) {} });
+  [unsubUsers, unsubGroups, unsubStatus, unsubChat, unsubInbox].forEach(function (fn) { if (fn) try { fn(); } catch (_) {} });
   auth.signOut();
-  closeSideMenu();
-  closeDrawer();
-  closeChat();
+  closeSideMenu(); closeDrawer(); closeChat();
 }
 
-/* ---------- Presence ---------- */
 async function upsertUser(user) {
   if (!user) return;
-  const ref = db.collection("users").doc(user.uid);
-  const snap = await ref.get();
-  const data = {
-    uid: user.uid,
-    email: user.email || "",
+  var ref = db.collection("users").doc(user.uid);
+  var snap = await ref.get();
+  var data = {
+    uid: user.uid, email: user.email || "",
     name: user.displayName || (user.email || "").split("@")[0] || "User",
-    lastSeen: firebase.firestore.FieldValue.serverTimestamp(),
-    online: true
+    lastSeen: firebase.firestore.FieldValue.serverTimestamp(), online: true
   };
   if (!snap.exists) {
     data.photoURL = user.photoURL || "";
@@ -236,53 +310,61 @@ async function upsertUser(user) {
 function setOnline(status) {
   if (!me || !db) return;
   db.collection("users").doc(me.uid).set({
-    online: status,
-    lastSeen: firebase.firestore.FieldValue.serverTimestamp()
-  }, { merge: true }).catch(() => {});
+    online: status, lastSeen: firebase.firestore.FieldValue.serverTimestamp()
+  }, { merge: true }).catch(function () {});
 }
 
 /* ---------- Listeners ---------- */
 function startListeners() {
-  unsubUsers = db.collection("users").onSnapshot(snap => {
+  unsubUsers = db.collection("users").onSnapshot(function (snap) {
     allUsers = [];
-    snap.forEach(d => allUsers.push({ id: d.id, ...d.data() }));
-    me = allUsers.find(u => u.uid === auth.currentUser?.uid) || me;
+    snap.forEach(function (d) { allUsers.push(Object.assign({ id: d.id }, d.data())); });
+    me = allUsers.find(function (u) { return u.uid === (auth.currentUser && auth.currentUser.uid); }) || me;
     renderCurrentTab();
     updateProfileUI();
-  }, err => console.error(err));
+    renderStatusBar();
+  }, function (err) { console.error(err); });
 
   unsubGroups = db.collection("groups")
     .where("members", "array-contains", auth.currentUser.uid)
-    .onSnapshot(snap => {
+    .onSnapshot(function (snap) {
       groups = [];
-      snap.forEach(d => groups.push({ id: d.id, ...d.data() }));
+      snap.forEach(function (d) { groups.push(Object.assign({ id: d.id }, d.data())); });
       renderCurrentTab();
-    }, err => console.error(err));
+    }, function (err) { console.error(err); });
+
+  unsubStatus = db.collection("statuses").onSnapshot(function (snap) {
+    var dayAgo = Date.now() - 24 * 60 * 60 * 1000;
+    statuses = [];
+    snap.forEach(function (d) {
+      var data = Object.assign({ id: d.id }, d.data());
+      var t = (data.createdAt && data.createdAt.toMillis) ? data.createdAt.toMillis() : 0;
+      if (t >= dayAgo || !data.createdAt) statuses.push(data);
+    });
+    renderStatusBar();
+  }, function (err) { console.error(err); });
 
   unsubInbox = db.collection("messages")
     .where("participants", "array-contains", auth.currentUser.uid)
-    .onSnapshot(snap => {
-      snap.forEach(d => {
-        const m = d.data();
-        let key = m.groupId ? "g_" + m.groupId : (m.from === me?.uid ? m.to : m.from);
+    .onSnapshot(function (snap) {
+      snap.forEach(function (d) {
+        var m = d.data();
+        var key = m.groupId ? "g_" + m.groupId : (m.from === (me && me.uid) ? m.to : m.from);
         if (!key) return;
-        const at = m.createdAt?.toMillis?.() || Date.now();
-        const existing = recentChats[key];
+        var at = (m.createdAt && m.createdAt.toMillis) ? m.createdAt.toMillis() : Date.now();
+        var existing = recentChats[key];
         if (!existing || at >= (existing.lastAt || 0)) {
           recentChats[key] = {
-            lastText: m.text || (m.type === "image" ? "📷 Photo" : m.type === "audio" ? "🎤 Voice" : m.type === "file" ? "📄 File" : ""),
+            lastText: m.text || (m.type === "image" ? "Photo" : m.type === "audio" ? "Voice" : m.type === "file" ? "File" : ""),
             lastAt: at
           };
         }
-        // Unread: only if not from me and not currently open
-        const isOpen = (chattingWith && key === chattingWith.uid) || (chattingGroup && key === "g_" + chattingGroup.id);
-        if (m.from !== me?.uid && !isOpen) {
+        var isOpen = (chattingWith && key === chattingWith.uid) || (chattingGroup && key === "g_" + chattingGroup.id);
+        if (m.from !== (me && me.uid) && !isOpen) {
           if (!unreadMap[key]) unreadMap[key] = { count: 0 };
-          // simple bump if newer
           if (at > (unreadMap[key].lastAt || 0)) {
             unreadMap[key].count = (unreadMap[key].count || 0) + 1;
             unreadMap[key].lastAt = at;
-            unreadMap[key].lastText = recentChats[key].lastText;
           }
         }
       });
@@ -290,34 +372,151 @@ function startListeners() {
       localStorage.setItem("et_unread", JSON.stringify(unreadMap));
       updateUnreadBadge();
       if (currentTab === "chats") renderChatList();
-    }, err => console.error("inbox", err));
+    }, function (err) { console.error("inbox", err); });
+}
+
+/* ---------- Status bar ---------- */
+function renderStatusBar() {
+  var el = document.getElementById("statusScroll");
+  if (!el || !me) return;
+
+  var byUser = {};
+  statuses.forEach(function (s) {
+    if (!byUser[s.uid]) byUser[s.uid] = [];
+    byUser[s.uid].push(s);
+  });
+  Object.keys(byUser).forEach(function (uid) {
+    byUser[uid].sort(function (a, b) {
+      return ((a.createdAt && a.createdAt.toMillis) ? a.createdAt.toMillis() : 0) - ((b.createdAt && b.createdAt.toMillis) ? b.createdAt.toMillis() : 0);
+    });
+  });
+
+  var html = '<div class="status-item" onclick="document.getElementById(\'statusPicInput\').click()">' +
+    '<div class="status-ring my-status">' + avatarHtml(me) + '<span class="status-add">+</span></div>' +
+    '<span class="status-label">My Status</span></div>';
+
+  Object.keys(byUser).forEach(function (uid) {
+    if (uid === me.uid) return;
+    var u = allUsers.find(function (x) { return x.uid === uid; });
+    if (!u) return;
+    var list = byUser[uid];
+    var allViewed = list.every(function (s) { return viewedStatuses.has(s.id); });
+    var ids = JSON.stringify(list.map(function (s) { return s.id; }));
+    html += '<div class="status-item" onclick=\'openStatusViewer(' + ids + ')\'>' +
+      '<div class="status-ring ' + (allViewed ? "viewed" : "") + '">' + avatarHtml(u) + '</div>' +
+      '<span class="status-label">' + escapeHtml((u.name || "User").split(" ")[0]) + '</span></div>';
+  });
+
+  el.innerHTML = html;
+}
+
+async function uploadStatus(input) {
+  var file = input.files && input.files[0];
+  input.value = "";
+  if (!file || !me) return;
+  showToast("Posting status…");
+  try {
+    var url = "", type = "image", text = "";
+    if (file.type.indexOf("image/") === 0) {
+      var path = "status/" + me.uid + "/" + Date.now();
+      var ref = storage.ref(path);
+      await ref.put(file);
+      url = await ref.getDownloadURL();
+    }
+    await db.collection("statuses").add({
+      uid: me.uid, type: type, url: url, text: text,
+      createdAt: firebase.firestore.FieldValue.serverTimestamp()
+    });
+    showToast("Status posted");
+  } catch (e) {
+    console.error(e);
+    showToast("Status failed");
+  }
+}
+
+function openStatusViewer(ids) {
+  if (!ids || !ids.length) return;
+  statusQueue = ids.map(function (id) { return statuses.find(function (s) { return s.id === id; }); }).filter(Boolean);
+  if (!statusQueue.length) return;
+  statusIdx = 0;
+  document.getElementById("statusViewer").classList.remove("hidden");
+  showStatusSlide();
+}
+
+function showStatusSlide() {
+  if (statusIdx >= statusQueue.length) { closeStatusViewer(); return; }
+  var s = statusQueue[statusIdx];
+  var u = allUsers.find(function (x) { return x.uid === s.uid; }) || { name: "User" };
+  viewedStatuses.add(s.id);
+  localStorage.setItem("et_viewed_status", JSON.stringify(Array.from(viewedStatuses)));
+
+  var prog = document.getElementById("svProgress");
+  prog.innerHTML = statusQueue.map(function (_, i) {
+    return '<div class="bar"><div class="fill" id="svFill' + i + '" style="width:' + (i < statusIdx ? 100 : 0) + '%"></div></div>';
+  }).join("");
+
+  document.getElementById("svUser").innerHTML = avatarHtml(u, "small") + ' <strong style="margin-left:8px">' + escapeHtml(u.name || "User") + "</strong>";
+  var body = document.getElementById("svBody");
+  if (s.url) {
+    body.style.backgroundImage = "url(" + escapeHtml(s.url) + ")";
+    body.innerHTML = s.text ? '<span style="background:rgba(0,0,0,.4);padding:8px 14px;border-radius:8px">' + escapeHtml(s.text) + "</span>" : "";
+  } else {
+    body.style.backgroundImage = "";
+    body.innerHTML = escapeHtml(s.text || "Status");
+  }
+
+  var fill = document.getElementById("svFill" + statusIdx);
+  if (fill) {
+    fill.style.transition = "none";
+    fill.style.width = "0%";
+    requestAnimationFrame(function () {
+      fill.style.transition = "width 5s linear";
+      fill.style.width = "100%";
+    });
+  }
+  clearTimeout(statusTimer);
+  statusTimer = setTimeout(function () {
+    statusIdx++;
+    showStatusSlide();
+  }, 5000);
+
+  body.onclick = function () {
+    clearTimeout(statusTimer);
+    statusIdx++;
+    showStatusSlide();
+  };
+}
+
+function closeStatusViewer() {
+  clearTimeout(statusTimer);
+  document.getElementById("statusViewer").classList.add("hidden");
+  renderStatusBar();
 }
 
 /* ---------- Tabs ---------- */
 function switchTab(tab) {
   currentTab = tab;
-  document.querySelectorAll(".nav-item").forEach(btn => {
+  document.querySelectorAll(".nav-item").forEach(function (btn) {
     btn.classList.toggle("active", btn.dataset.tab === tab);
   });
-  document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
-  const map = { chats: "viewChats", contacts: "viewContacts", settings: "viewSettings", profile: "viewProfile" };
-  const el = document.getElementById(map[tab]);
+  document.querySelectorAll(".view").forEach(function (v) { v.classList.remove("active"); });
+  var map = { chats: "viewChats", contacts: "viewContacts", settings: "viewSettings", profile: "viewProfile" };
+  var el = document.getElementById(map[tab]);
   if (el) el.classList.add("active");
 
-  const titles = { chats: "Chats", contacts: "Contacts", settings: "Settings", profile: "Profile" };
+  var titles = { chats: "Chats", contacts: "Contacts", settings: "Settings", profile: "Profile" };
   document.getElementById("headerTitle").textContent = titles[tab] || "Easy Talkers";
 
-  const filterBar = document.getElementById("filterBar");
+  var filterBar = document.getElementById("filterBar");
   if (filterBar) filterBar.style.display = tab === "chats" ? "flex" : "none";
 
-  const search = document.getElementById("searchInput");
+  var search = document.getElementById("searchInput");
   if (search) {
     search.placeholder = tab === "chats" ? "Search chats…" : tab === "contacts" ? "Search contacts…" : "Search…";
     search.value = "";
   }
 
-  // Header actions visibility
-  document.querySelectorAll(".header-actions .icon-btn").forEach(b => {
+  document.querySelectorAll("#headerActions .icon-btn").forEach(function (b) {
     b.style.display = (tab === "chats" || tab === "contacts") ? "flex" : "none";
   });
 
@@ -326,324 +525,220 @@ function switchTab(tab) {
 
 function setChatFilter(f) {
   chatFilter = f;
-  document.querySelectorAll(".filter-bar .chip").forEach(btn => {
+  document.querySelectorAll(".filter-bar .chip").forEach(function (btn) {
     btn.classList.toggle("active", btn.dataset.filter === f);
   });
   renderChatList();
 }
 
 function renderCurrentTab() {
-  if (currentTab === "chats") renderChatList();
+  if (currentTab === "chats") { renderChatList(); renderStatusBar(); }
   else if (currentTab === "contacts") renderContactsList();
   else if (currentTab === "profile") updateProfileUI();
 }
 
 function updateUnreadBadge() {
-  let total = 0;
-  Object.values(unreadMap).forEach(v => { total += (v.count || 0); });
-  const badge = document.getElementById("chatsBadge");
+  var total = 0;
+  Object.keys(unreadMap).forEach(function (k) { total += (unreadMap[k].count || 0); });
+  var badge = document.getElementById("chatsBadge");
   if (badge) {
-    if (total > 0) {
-      badge.hidden = false;
-      badge.textContent = total > 99 ? "99+" : total;
-    } else {
-      badge.hidden = true;
-    }
+    if (total > 0) { badge.hidden = false; badge.textContent = total > 99 ? "99+" : String(total); }
+    else badge.hidden = true;
   }
 }
 
 /* ---------- Chat List ---------- */
 function renderChatList() {
-  const list = document.getElementById("chatList");
+  var list = document.getElementById("chatList");
   if (!list || !me) return;
-  const q = (document.getElementById("searchInput")?.value || "").toLowerCase().trim();
+  var q = ((document.getElementById("searchInput") && document.getElementById("searchInput").value) || "").toLowerCase().trim();
+  var items = [];
 
-  const items = [];
-
-  // Direct chats from recent
-  Object.keys(recentChats).forEach(key => {
-    if (key.startsWith("g_")) return;
-    const u = allUsers.find(x => x.uid === key);
+  Object.keys(recentChats).forEach(function (key) {
+    if (key.indexOf("g_") === 0) return;
+    var u = allUsers.find(function (x) { return x.uid === key; });
     if (!u || u.uid === me.uid) return;
-    const unread = unreadMap[key]?.count || 0;
+    var unread = (unreadMap[key] && unreadMap[key].count) || 0;
     if (chatFilter === "unread" && unread === 0) return;
     if (chatFilter === "groups") return;
     if (chatFilter === "favorites" && !favorites.has(key)) return;
-    if (q && !(u.name || "").toLowerCase().includes(q) && !(u.email || "").toLowerCase().includes(q)) return;
-    items.push({
-      type: "user",
-      key,
-      user: u,
-      lastText: recentChats[key]?.lastText || "",
-      lastAt: recentChats[key]?.lastAt || 0,
-      unread
-    });
+    if (q && (u.name || "").toLowerCase().indexOf(q) < 0 && (u.email || "").toLowerCase().indexOf(q) < 0) return;
+    items.push({ type: "user", key: key, user: u, lastText: (recentChats[key] && recentChats[key].lastText) || "", lastAt: (recentChats[key] && recentChats[key].lastAt) || 0, unread: unread });
   });
 
-  // Groups
-  groups.forEach(g => {
-    const key = "g_" + g.id;
-    const unread = unreadMap[key]?.count || 0;
+  groups.forEach(function (g) {
+    var key = "g_" + g.id;
+    var unread = (unreadMap[key] && unreadMap[key].count) || 0;
     if (chatFilter === "unread" && unread === 0) return;
     if (chatFilter === "favorites" && !favorites.has(key)) return;
-    if (q && !(g.name || "").toLowerCase().includes(q)) return;
-    items.push({
-      type: "group",
-      key,
-      group: g,
-      lastText: recentChats[key]?.lastText || "Group",
-      lastAt: recentChats[key]?.lastAt || (g.createdAt?.toMillis?.() || 0),
-      unread
-    });
+    if (q && (g.name || "").toLowerCase().indexOf(q) < 0) return;
+    items.push({ type: "group", key: key, group: g, lastText: (recentChats[key] && recentChats[key].lastText) || "Group", lastAt: (recentChats[key] && recentChats[key].lastAt) || ((g.createdAt && g.createdAt.toMillis) ? g.createdAt.toMillis() : 0), unread: unread });
   });
 
-  // Also show users with no recent chat (when filter is all and no search limit)
   if (chatFilter === "all" && !q) {
-    allUsers.forEach(u => {
-      if (u.uid === me.uid) return;
-      if (recentChats[u.uid]) return;
-      items.push({
-        type: "user",
-        key: u.uid,
-        user: u,
-        lastText: u.about || "Tap to chat",
-        lastAt: u.lastSeen?.toMillis?.() || 0,
-        unread: 0
-      });
+    allUsers.forEach(function (u) {
+      if (u.uid === me.uid || recentChats[u.uid]) return;
+      items.push({ type: "user", key: u.uid, user: u, lastText: u.about || "Tap to chat", lastAt: (u.lastSeen && u.lastSeen.toMillis) ? u.lastSeen.toMillis() : 0, unread: 0 });
     });
   }
 
-  items.sort((a, b) => (b.lastAt || 0) - (a.lastAt || 0));
+  items.sort(function (a, b) { return (b.lastAt || 0) - (a.lastAt || 0); });
 
   if (!items.length) {
-    list.innerHTML = `<div style="padding:40px 20px;text-align:center;color:var(--text-muted);font-size:13px">No conversations yet</div>`;
+    list.innerHTML = '<div style="padding:40px 20px;text-align:center;color:var(--text-muted);font-size:13px">No conversations yet</div>';
     return;
   }
 
-  list.innerHTML = items.map(it => {
+  list.innerHTML = items.map(function (it) {
     if (it.type === "group") {
-      const g = it.group;
-      const members = (g.members || []).length;
-      return `
-        <div class="list-item" onclick="openGroupChat('${g.id}')">
-          <div class="avatar">${escapeHtml(initials(g.name))}</div>
-          <div class="meta">
-            <div class="name-row">
-              <span class="name">${escapeHtml(g.name || "Group")} <span class="group-badge">👥 ${members}</span></span>
-              <span class="time">${timeAgo(it.lastAt)}</span>
-            </div>
-            <div class="preview">
-              <span>${escapeHtml(it.lastText)}</span>
-              ${it.unread ? `<span class="unread-badge">${it.unread}</span>` : ""}
-            </div>
-          </div>
-        </div>`;
+      var g = it.group;
+      return '<div class="list-item" onclick="openGroupChat(\'' + g.id + '\')">' +
+        '<div class="avatar">' + escapeHtml(initials(g.name)) + '</div>' +
+        '<div class="meta"><div class="name-row"><span class="name">' + escapeHtml(g.name || "Group") +
+        ' <span class="group-badge"> ' + ((g.members || []).length) + '</span></span>' +
+        '<span class="time">' + timeAgo(it.lastAt) + '</span></div>' +
+        '<div class="preview"><span>' + escapeHtml(it.lastText) + '</span>' +
+        (it.unread ? '<span class="unread-badge">' + it.unread + '</span>' : "") + '</div></div></div>';
     }
-    const u = it.user;
-    return `
-      <div class="list-item" onclick="openUserChat('${u.uid}')">
-        ${avatarHtml(u)}
-        ${u.online ? '<span class="online-dot"></span>' : ""}
-        <div class="meta">
-          <div class="name-row">
-            <span class="name">${escapeHtml(u.name || "User")}</span>
-            <span class="time">${timeAgo(it.lastAt)}</span>
-          </div>
-          <div class="preview">
-            <span>${escapeHtml(it.lastText)}</span>
-            ${it.unread ? `<span class="unread-badge">${it.unread}</span>` : ""}
-          </div>
-        </div>
-      </div>`;
+    var u = it.user;
+    return '<div class="list-item" onclick="openUserChat(\'' + u.uid + '\')">' +
+      avatarHtml(u) + (u.online ? '<span class="online-dot"></span>' : "") +
+      '<div class="meta"><div class="name-row"><span class="name">' + escapeHtml(u.name || "User") + '</span>' +
+      '<span class="time">' + timeAgo(it.lastAt) + '</span></div>' +
+      '<div class="preview"><span>' + escapeHtml(it.lastText) + '</span>' +
+      (it.unread ? '<span class="unread-badge">' + it.unread + '</span>' : "") + '</div></div></div>';
   }).join("");
 }
 
-/* ---------- Contacts ---------- */
 function renderContactsList() {
-  const list = document.getElementById("contactsList");
+  var list = document.getElementById("contactsList");
   if (!list || !me) return;
-  const q = (document.getElementById("searchInput")?.value || "").toLowerCase().trim();
-
-  let users = allUsers.filter(u => u.uid !== me.uid);
-  if (q) users = users.filter(u => (u.name || "").toLowerCase().includes(q) || (u.email || "").toLowerCase().includes(q));
-
-  users.sort((a, b) => {
-    const ta = a.lastSeen?.toMillis?.() || 0;
-    const tb = b.lastSeen?.toMillis?.() || 0;
-    return tb - ta;
+  var q = ((document.getElementById("searchInput") && document.getElementById("searchInput").value) || "").toLowerCase().trim();
+  var users = allUsers.filter(function (u) { return u.uid !== me.uid; });
+  if (q) users = users.filter(function (u) {
+    return (u.name || "").toLowerCase().indexOf(q) >= 0 || (u.email || "").toLowerCase().indexOf(q) >= 0;
+  });
+  users.sort(function (a, b) {
+    return ((b.lastSeen && b.lastSeen.toMillis) ? b.lastSeen.toMillis() : 0) - ((a.lastSeen && a.lastSeen.toMillis) ? a.lastSeen.toMillis() : 0);
   });
 
   if (!users.length) {
-    list.innerHTML = `<div style="padding:40px 20px;text-align:center;color:var(--text-muted);font-size:13px">No contacts found</div>`;
+    list.innerHTML = '<div style="padding:40px 20px;text-align:center;color:var(--text-muted);font-size:13px">No contacts found</div>';
     return;
   }
-
-  list.innerHTML = users.map(u => {
-    const seen = u.online ? "online" : ("last seen " + timeAgo(u.lastSeen));
-    return `
-      <div class="list-item" onclick="openUserChat('${u.uid}')">
-        ${avatarHtml(u)}
-        ${u.online ? '<span class="online-dot"></span>' : ""}
-        <div class="meta">
-          <div class="name-row">
-            <span class="name">${escapeHtml(u.name || "User")}</span>
-          </div>
-          <div class="preview">${escapeHtml(seen)}</div>
-        </div>
-      </div>`;
+  list.innerHTML = users.map(function (u) {
+    var seen = u.online ? "online" : ("last seen " + timeAgo(u.lastSeen));
+    return '<div class="list-item" onclick="openUserChat(\'' + u.uid + '\')">' +
+      avatarHtml(u) + (u.online ? '<span class="online-dot"></span>' : "") +
+      '<div class="meta"><div class="name-row"><span class="name">' + escapeHtml(u.name || "User") + '</span></div>' +
+      '<div class="preview">' + escapeHtml(seen) + '</div></div></div>';
   }).join("");
 }
 
 /* ---------- Open chat ---------- */
 function openUserChat(uid) {
-  const u = allUsers.find(x => x.uid === uid);
+  var u = allUsers.find(function (x) { return x.uid === uid; });
   if (!u) return;
-  chattingWith = u;
-  chattingGroup = null;
-  // Clear unread
-  if (unreadMap[uid]) {
-    unreadMap[uid].count = 0;
-    localStorage.setItem("et_unread", JSON.stringify(unreadMap));
-    updateUnreadBadge();
-  }
+  chattingWith = u; chattingGroup = null;
+  if (unreadMap[uid]) { unreadMap[uid].count = 0; localStorage.setItem("et_unread", JSON.stringify(unreadMap)); updateUnreadBadge(); }
   showChatUI(u.name || "User", u.online ? "online" : "last seen " + timeAgo(u.lastSeen), u);
   listenMessages(uid, null);
+  applyThemePrefs();
 }
 
 function openGroupChat(gid) {
-  const g = groups.find(x => x.id === gid);
+  var g = groups.find(function (x) { return x.id === gid; });
   if (!g) return;
-  chattingGroup = g;
-  chattingWith = null;
-  const key = "g_" + gid;
-  if (unreadMap[key]) {
-    unreadMap[key].count = 0;
-    localStorage.setItem("et_unread", JSON.stringify(unreadMap));
-    updateUnreadBadge();
-  }
-  const count = (g.members || []).length;
-  showChatUI(g.name || "Group", count + " members", null, g);
+  chattingGroup = g; chattingWith = null;
+  var key = "g_" + gid;
+  if (unreadMap[key]) { unreadMap[key].count = 0; localStorage.setItem("et_unread", JSON.stringify(unreadMap)); updateUnreadBadge(); }
+  showChatUI(g.name || "Group", ((g.members || []).length) + " members", null);
   listenMessages(null, gid);
+  applyThemePrefs();
 }
 
-function showChatUI(name, sub, user, group) {
+function showChatUI(name, sub, user) {
   document.getElementById("emptyState").classList.add("hidden");
-  const cv = document.getElementById("chatView");
-  cv.classList.remove("hidden");
+  document.getElementById("chatView").classList.remove("hidden");
   document.getElementById("chatName").textContent = name;
   document.getElementById("chatSub").textContent = sub;
-  const av = document.getElementById("chatAvatar");
-  if (user && user.photoURL) {
-    av.innerHTML = `<img src="${escapeHtml(user.photoURL)}" alt="">`;
-  } else {
-    av.textContent = initials(name);
-  }
-  const right = document.getElementById("rightPanel");
-  right.classList.add("open");
-  if (window.innerWidth < 900) {
-    document.getElementById("leftPanel").style.display = "none";
-  }
+  var av = document.getElementById("chatAvatar");
+  if (user && user.photoURL) av.innerHTML = '<img src="' + escapeHtml(user.photoURL) + '" alt="">';
+  else av.textContent = initials(name);
+  document.getElementById("rightPanel").classList.add("open");
+  if (window.innerWidth < 900) document.getElementById("leftPanel").style.display = "none";
 }
 
 function closeChat() {
-  chattingWith = null;
-  chattingGroup = null;
+  chattingWith = null; chattingGroup = null;
   if (unsubChat) { unsubChat(); unsubChat = null; }
   document.getElementById("chatView").classList.add("hidden");
   document.getElementById("emptyState").classList.remove("hidden");
   document.getElementById("msgs").innerHTML = "";
-  const right = document.getElementById("rightPanel");
-  right.classList.remove("open");
+  document.getElementById("rightPanel").classList.remove("open");
   document.getElementById("leftPanel").style.display = "";
   renderCurrentTab();
 }
 
-/* ---------- Messages ---------- */
 function listenMessages(uid, gid) {
   if (unsubChat) unsubChat();
-  const msgsEl = document.getElementById("msgs");
-  msgsEl.innerHTML = "";
+  document.getElementById("msgs").innerHTML = "";
 
-  let query;
-  if (gid) {
-    query = db.collection("messages").where("groupId", "==", gid).orderBy("createdAt", "asc").limitToLast(80);
-  } else {
-    // Direct: participants contain both
-    query = db.collection("messages")
-      .where("participants", "array-contains", me.uid)
-      .orderBy("createdAt", "asc")
-      .limitToLast(100);
+  function apply(arr) {
+    arr.sort(function (a, b) {
+      return ((a.createdAt && a.createdAt.toMillis) ? a.createdAt.toMillis() : 0) - ((b.createdAt && b.createdAt.toMillis) ? b.createdAt.toMillis() : 0);
+    });
+    renderMessages(arr.slice(-80));
   }
 
-  unsubChat = query.onSnapshot(snap => {
-    const relevant = [];
-    snap.forEach(d => {
-      const m = { id: d.id, ...d.data() };
-      if (gid) {
-        if (m.groupId === gid) relevant.push(m);
-      } else {
-        if (!m.groupId && ((m.from === me.uid && m.to === uid) || (m.from === uid && m.to === me.uid))) {
-          relevant.push(m);
-        }
-      }
-    });
-    renderMessages(relevant);
-  }, err => {
-    console.error("msg listen", err);
-    // Fallback without orderBy if index missing
-    if (gid) {
-      unsubChat = db.collection("messages").where("groupId", "==", gid).onSnapshot(snap => {
-        const arr = [];
-        snap.forEach(d => arr.push({ id: d.id, ...d.data() }));
-        arr.sort((a, b) => (a.createdAt?.toMillis?.() || 0) - (b.createdAt?.toMillis?.() || 0));
-        renderMessages(arr.slice(-80));
-      });
-    }
-  });
+  if (gid) {
+    unsubChat = db.collection("messages").where("groupId", "==", gid).onSnapshot(function (snap) {
+      var arr = []; snap.forEach(function (d) { arr.push(Object.assign({ id: d.id }, d.data())); }); apply(arr);
+    }, function (err) { console.error(err); });
+  } else {
+    unsubChat = db.collection("messages")
+      .where("participants", "array-contains", me.uid)
+      .onSnapshot(function (snap) {
+        var arr = [];
+        snap.forEach(function (d) {
+          var m = Object.assign({ id: d.id }, d.data());
+          if (!m.groupId && ((m.from === me.uid && m.to === uid) || (m.from === uid && m.to === me.uid))) arr.push(m);
+        });
+        apply(arr);
+      }, function (err) { console.error(err); });
+  }
 }
 
 function renderMessages(msgs) {
-  const el = document.getElementById("msgs");
-  let html = "";
-  let lastDay = "";
-  msgs.forEach(m => {
-    const day = m.createdAt ? new Date(m.createdAt.toMillis ? m.createdAt.toMillis() : m.createdAt).toLocaleDateString() : "";
-    if (day && day !== lastDay) {
-      html += `<div class="msg-day">${escapeHtml(day)}</div>`;
-      lastDay = day;
-    }
-    const mine = m.from === me?.uid;
-    const sender = !mine && chattingGroup ? (allUsers.find(u => u.uid === m.from)?.name || "User") : "";
-    let body = escapeHtml(m.text || "");
-    if (m.type === "image" && m.url) body = `<img src="${escapeHtml(m.url)}" style="max-width:220px;border-radius:8px;display:block;margin-bottom:4px" alt="">` + body;
-    if (m.type === "audio" && m.url) body = `<audio controls src="${escapeHtml(m.url)}" style="max-width:200px;height:32px"></audio>`;
-    if (m.type === "file" && m.url) body = `<a href="${escapeHtml(m.url)}" target="_blank" rel="noopener">📄 ${escapeHtml(m.fileName || "File")}</a>`;
-    html += `
-      <div class="bubble ${mine ? "out" : "in"}">
-        ${sender ? `<div class="sender">${escapeHtml(sender)}</div>` : ""}
-        ${body}
-        <span class="time">${formatTime(m.createdAt)}</span>
-      </div>`;
+  var el = document.getElementById("msgs");
+  var html = "", lastDay = "";
+  msgs.forEach(function (m) {
+    var day = m.createdAt ? new Date(m.createdAt.toMillis ? m.createdAt.toMillis() : m.createdAt).toLocaleDateString() : "";
+    if (day && day !== lastDay) { html += '<div class="msg-day">' + escapeHtml(day) + "</div>"; lastDay = day; }
+    var mine = m.from === (me && me.uid);
+    var sender = !mine && chattingGroup ? ((allUsers.find(function (u) { return u.uid === m.from; }) || {}).name || "User") : "";
+    var body = escapeHtml(m.text || "");
+    if (m.type === "image" && m.url) body = '<img src="' + escapeHtml(m.url) + '" style="max-width:220px;border-radius:8px;display:block;margin-bottom:4px" alt="">' + body;
+    if (m.type === "audio" && m.url) body = '<audio controls src="' + escapeHtml(m.url) + '" style="max-width:200px;height:32px"></audio>';
+    if (m.type === "file" && m.url) body = '<a href="' + escapeHtml(m.url) + '" target="_blank" rel="noopener">File: ' + escapeHtml(m.fileName || "File") + "</a>";
+    html += '<div class="bubble ' + (mine ? "out" : "in") + '">' +
+      (sender ? '<div class="sender">' + escapeHtml(sender) + "</div>" : "") +
+      body + '<span class="time">' + formatTime(m.createdAt) + "</span></div>";
   });
   el.innerHTML = html;
   el.scrollTop = el.scrollHeight;
+  applyThemePrefs();
 }
 
 async function sendMessage() {
-  const input = document.getElementById("msgInput");
-  const text = input.value.trim();
+  var input = document.getElementById("msgInput");
+  var text = input.value.trim();
   if (!text || !me) return;
-  input.value = "";
-  autoResize(input);
-
-  const payload = {
-    from: me.uid,
-    text,
-    type: "text",
-    createdAt: firebase.firestore.FieldValue.serverTimestamp(),
-    participants: []
+  input.value = ""; autoResize(input);
+  var payload = {
+    from: me.uid, text: text, type: "text",
+    createdAt: firebase.firestore.FieldValue.serverTimestamp(), participants: []
   };
-
   if (chattingGroup) {
     payload.groupId = chattingGroup.id;
     payload.participants = chattingGroup.members || [me.uid];
@@ -651,25 +746,16 @@ async function sendMessage() {
     payload.to = chattingWith.uid;
     payload.participants = [me.uid, chattingWith.uid].sort();
   } else return;
-
-  try {
-    await db.collection("messages").add(payload);
-  } catch (e) {
-    showToast("Failed to send");
-    console.error(e);
-  }
+  try { await db.collection("messages").add(payload); }
+  catch (e) { showToast("Failed to send"); console.error(e); }
 }
 
-/* ---------- Attachments (basic) ---------- */
+/* ---------- Attach / emoji / voice ---------- */
 function toggleAttachMenu() {
   document.getElementById("attachMenu").classList.toggle("hidden");
   document.getElementById("emojiPanel").classList.add("hidden");
 }
-
-function closeAttachMenu() {
-  document.getElementById("attachMenu").classList.add("hidden");
-}
-
+function closeAttachMenu() { document.getElementById("attachMenu").classList.add("hidden"); }
 function pickAttachment(kind) {
   closeAttachMenu();
   if (kind === "gallery") document.getElementById("fileInput").click();
@@ -678,22 +764,18 @@ function pickAttachment(kind) {
 }
 
 async function handleFile(input) {
-  const file = input.files?.[0];
+  var file = input.files && input.files[0];
   input.value = "";
   if (!file || !me || (!chattingWith && !chattingGroup)) return;
   showToast("Uploading…");
   try {
-    const path = `uploads/${me.uid}/${Date.now()}_${file.name}`;
-    const ref = storage.ref(path);
+    var path = "uploads/" + me.uid + "/" + Date.now() + "_" + file.name;
+    var ref = storage.ref(path);
     await ref.put(file);
-    const url = await ref.getDownloadURL();
-    const isImg = file.type.startsWith("image/");
-    const payload = {
-      from: me.uid,
-      text: "",
-      type: isImg ? "image" : "file",
-      url,
-      fileName: file.name,
+    var url = await ref.getDownloadURL();
+    var isImg = file.type.indexOf("image/") === 0;
+    var payload = {
+      from: me.uid, text: "", type: isImg ? "image" : "file", url: url, fileName: file.name,
       createdAt: firebase.firestore.FieldValue.serverTimestamp(),
       participants: chattingGroup ? (chattingGroup.members || []) : [me.uid, chattingWith.uid].sort()
     };
@@ -701,102 +783,81 @@ async function handleFile(input) {
     else payload.to = chattingWith.uid;
     await db.collection("messages").add(payload);
     showToast("Sent");
-  } catch (e) {
-    console.error(e);
-    showToast("Upload failed");
-  }
+  } catch (e) { console.error(e); showToast("Upload failed"); }
 }
 
-/* ---------- Emoji (simple) ---------- */
-const EMOJIS = "😀 😃 😄 😁 😆 😅 😂 🤣 😊 😇 🙂 🙃 😉 😌 😍 🥰 😘 😗 😙 😚 😋 😛 😝 😜 🤪 🤨 🧐 🤓 😎 🤩 🥳 😏 😒 😞 😔 😟 😕 🙁 ☹️ 😣 😖 😫 😩 🥺 😢 😭 😤 😠 😡 🤬 🤯 😳 🥵 🥶 😱 😨 😰 😥 😓 🤗 🤔 🤭 🤫 🤥 😶 😐 😑 😬 🙄 😯 😦 😲 🥱 😴 🤤 😪 😵 🤐 🥴 🤢 🤮 🤧 😷 🤒 🤕 🤑 🤠 😈 👿 👹 👺 🤡 💩 👻 💀 ☠️ 👽 👾 🤖 🎃 😺 😸 😹 😻 😼 😽 🙀 😿 😾 👋 🤚 🖐 ✋ 🖖 👌 🤏 ✌️ 🤞 🤟 🤘 🤙 👈 👉 👆 🖕 👇 ☝️ 👍 👎 ✊ 👊 🤛 🤜 👏 🙌 👐 🤲 🤝 🙏 💪 🦾 🦿 🦵 🦶 👂 🦻 👃 🧠 🦷 🦴 👀 👁 👅 👄 💋 💘 💝 💖 💗 💓 💞 💕 💟 ❣️ 💔 ❤️ 🧡 💛 💚 💙 💜 🖤 🤍 🖤 🤍 💯 💢 💥 💫 💦 💨 🕳 💣 💬 👁‍🗨 🗨 🗯 💭 💤".split(" ");
+var EMOJIS = "😀😃😄😁😆😅😂🤣😊😇🙂😉😌😍🥰😘😋😎🤩🥳😏😒😞😔😟😕🙁😣😖😫😩🥺😢😭😤😠😡🤯😳🥵🥶😱😨🤗🤔🤭🤫😶😐😑😬🙄😯😲🥱😴🤤😪😵🤐🥴🤢🤮🤧😷🤒🤕🤑🤠😈👿👹👺🤡💩👻💀👽👾🤖🎃👋🤚🖐✋🖖👌🤏✌️🤞🤟🤘🤙👈👉👆🖕👇☝️👍👎✊👊🤛🤜👏🙌👐🤲🤝🙏💪🦾".split("");
 
 function toggleEmoji() {
-  const panel = document.getElementById("emojiPanel");
+  var panel = document.getElementById("emojiPanel");
   panel.classList.toggle("hidden");
   closeAttachMenu();
   if (!panel.classList.contains("hidden") && !panel.dataset.ready) {
-    const grid = document.getElementById("emojiGrid");
-    grid.innerHTML = EMOJIS.map(e => `<button type="button" onclick="insertEmoji('${e}')">${e}</button>`).join("");
+    document.getElementById("emojiGrid").innerHTML = EMOJIS.map(function (e) {
+      return '<button type="button" onclick="insertEmoji(\'' + e + '\')">' + e + "</button>";
+    }).join("");
     panel.dataset.ready = "1";
   }
 }
-
 function insertEmoji(e) {
-  const input = document.getElementById("msgInput");
-  input.value += e;
-  autoResize(input);
-  input.focus();
+  var input = document.getElementById("msgInput");
+  input.value += e; autoResize(input); input.focus();
 }
 
-/* ---------- Voice record (basic) ---------- */
 async function toggleRecord() {
-  if (isRecording) {
-    mediaRecorder?.stop();
-    isRecording = false;
-    return;
-  }
+  if (isRecording) { if (mediaRecorder) mediaRecorder.stop(); isRecording = false; return; }
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    var stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     mediaRecorder = new MediaRecorder(stream);
     audioChunks = [];
-    mediaRecorder.ondataavailable = e => audioChunks.push(e.data);
-    mediaRecorder.onstop = async () => {
-      stream.getTracks().forEach(t => t.stop());
-      const blob = new Blob(audioChunks, { type: "audio/webm" });
+    mediaRecorder.ondataavailable = function (e) { audioChunks.push(e.data); };
+    mediaRecorder.onstop = async function () {
+      stream.getTracks().forEach(function (t) { t.stop(); });
+      var blob = new Blob(audioChunks, { type: "audio/webm" });
       if (!me || (!chattingWith && !chattingGroup)) return;
       showToast("Sending voice…");
       try {
-        const path = `voice/${me.uid}/${Date.now()}.webm`;
-        const ref = storage.ref(path);
+        var path = "voice/" + me.uid + "/" + Date.now() + ".webm";
+        var ref = storage.ref(path);
         await ref.put(blob);
-        const url = await ref.getDownloadURL();
-        const payload = {
-          from: me.uid,
-          text: "",
-          type: "audio",
-          url,
+        var url = await ref.getDownloadURL();
+        var payload = {
+          from: me.uid, text: "", type: "audio", url: url,
           createdAt: firebase.firestore.FieldValue.serverTimestamp(),
           participants: chattingGroup ? (chattingGroup.members || []) : [me.uid, chattingWith.uid].sort()
         };
         if (chattingGroup) payload.groupId = chattingGroup.id;
         else payload.to = chattingWith.uid;
         await db.collection("messages").add(payload);
-      } catch (e) {
-        showToast("Voice failed");
-      }
+      } catch (e) { showToast("Voice failed"); }
     };
     mediaRecorder.start();
     isRecording = true;
     showToast("Recording… tap mic again to send");
-  } catch (e) {
-    showToast("Microphone permission needed");
-  }
+  } catch (e) { showToast("Microphone permission needed"); }
 }
 
 /* ---------- Profile / Drawer ---------- */
 function updateProfileUI() {
   if (!me) return;
-  const name = me.name || "User";
+  var name = me.name || "User";
   document.getElementById("profileName").textContent = name;
   document.getElementById("profileStatus").textContent = me.online ? "online" : "last seen " + timeAgo(me.lastSeen);
   document.getElementById("profileAbout").textContent = me.about || "Hey there! I am using Easy Talkers";
   document.getElementById("profileUsername").textContent = me.username ? "@" + me.username : "—";
   document.getElementById("profilePhone").textContent = me.phone || "—";
-
-  const av = document.getElementById("profileAvatar");
-  if (me.photoURL) av.innerHTML = `<img src="${escapeHtml(me.photoURL)}" alt="">`;
+  var av = document.getElementById("profileAvatar");
+  if (me.photoURL) av.innerHTML = '<img src="' + escapeHtml(me.photoURL) + '" alt="">';
   else av.textContent = initials(name);
-
-  const navAv = document.getElementById("navProfileAvatar");
+  var navAv = document.getElementById("navProfileAvatar");
   if (navAv) {
-    if (me.photoURL) navAv.innerHTML = `<img src="${escapeHtml(me.photoURL)}" style="width:100%;height:100%;object-fit:cover;border-radius:50%" alt="">`;
+    if (me.photoURL) navAv.innerHTML = '<img src="' + escapeHtml(me.photoURL) + '" style="width:100%;height:100%;object-fit:cover;border-radius:50%" alt="">';
     else navAv.textContent = initials(name).charAt(0);
   }
-
   document.getElementById("menuName").textContent = name;
   document.getElementById("menuEmail").textContent = me.email || "";
-  const mav = document.getElementById("menuAvatar");
-  if (me.photoURL) mav.innerHTML = `<img src="${escapeHtml(me.photoURL)}" alt="">`;
+  var mav = document.getElementById("menuAvatar");
+  if (me.photoURL) mav.innerHTML = '<img src="' + escapeHtml(me.photoURL) + '" alt="">';
   else mav.textContent = initials(name);
 }
 
@@ -806,98 +867,79 @@ function openChatProfile() {
 }
 
 function openUserProfile(u) {
-  const body = document.getElementById("drawerBody");
   document.getElementById("drawerTitle").textContent = "Profile";
-  body.innerHTML = `
-    <div class="drawer-profile">
-      ${avatarHtml(u, "huge")}
-      <h3>${escapeHtml(u.name || "User")}</h3>
-      <p class="sub">${u.online ? "online" : "last seen " + timeAgo(u.lastSeen)}</p>
-      <p class="sub">${escapeHtml(u.about || "")}</p>
-      <div class="drawer-actions">
-        <button onclick="openUserChat('${u.uid}');closeDrawer()">💬 Message</button>
-        <button onclick="startCall(false)">📞 Voice call</button>
-        <button onclick="startCall(true)">📹 Video call</button>
-      </div>
-    </div>`;
+  document.getElementById("drawerBody").innerHTML =
+    '<div class="drawer-profile">' + avatarHtml(u, "huge") +
+    "<h3>" + escapeHtml(u.name || "User") + "</h3>" +
+    '<p class="sub">' + (u.online ? "online" : "last seen " + timeAgo(u.lastSeen)) + "</p>" +
+    '<p class="sub">' + escapeHtml(u.about || "") + "</p>" +
+    '<div class="drawer-actions">' +
+    '<button onclick="openUserChat(\'' + u.uid + '\');closeDrawer()">Message</button>' +
+    '<button onclick="startCall(false)">Voice call</button>' +
+    '<button onclick="startCall(true)">Video call</button></div></div>';
   document.getElementById("profileDrawer").classList.add("open");
 }
 
 function openGroupProfile(g) {
   currentGroupForAdd = g;
-  const members = (g.members || []).map(uid => allUsers.find(u => u.uid === uid)).filter(Boolean);
-  const body = document.getElementById("drawerBody");
+  var members = (g.members || []).map(function (uid) {
+    return allUsers.find(function (u) { return u.uid === uid; });
+  }).filter(Boolean);
   document.getElementById("drawerTitle").textContent = "Group info";
-  body.innerHTML = `
-    <div class="drawer-profile">
-      <div class="avatar huge">${escapeHtml(initials(g.name))}</div>
-      <h3>${escapeHtml(g.name || "Group")}</h3>
-      <p class="sub">${members.length} members</p>
-      <div class="drawer-actions">
-        <button onclick="openAddMembers()">➕ Add members</button>
-        <button onclick="closeDrawer()">Close</button>
-      </div>
-      <div class="member-list">
-        <h4>Members</h4>
-        ${members.map(u => `
-          <div class="list-item" style="padding:8px 0" onclick="openUserProfile(${JSON.stringify(u).replace(/"/g, '&quot;')})">
-            ${avatarHtml(u, "small")}
-            <div class="meta">
-              <span class="name">${escapeHtml(u.name || "User")}</span>
-              <span class="preview" style="font-size:11px">${u.uid === me?.uid ? "You" : (u.online ? "online" : "")}</span>
-            </div>
-          </div>`).join("")}
-      </div>
-    </div>`;
+  document.getElementById("drawerBody").innerHTML =
+    '<div class="drawer-profile"><div class="avatar huge">' + escapeHtml(initials(g.name)) + "</div>" +
+    "<h3>" + escapeHtml(g.name || "Group") + "</h3>" +
+    '<p class="sub">' + members.length + " members</p>" +
+    '<div class="drawer-actions">' +
+    '<button onclick="openAddMembers()">Add members</button>' +
+    '<button onclick="closeDrawer()">Close</button></div>' +
+    '<div class="member-list"><h4>Members</h4>' +
+    members.map(function (u) {
+      return '<div class="list-item" style="padding:8px 0">' + avatarHtml(u, "small") +
+        '<div class="meta"><span class="name">' + escapeHtml(u.name || "User") + "</span>" +
+        '<span class="preview" style="font-size:11px">' + (u.uid === (me && me.uid) ? "You" : (u.online ? "online" : "")) +
+        "</span></div></div>";
+    }).join("") + "</div></div>";
   document.getElementById("profileDrawer").classList.add("open");
 }
 
-function closeDrawer() {
-  document.getElementById("profileDrawer").classList.remove("open");
-}
+function closeDrawer() { document.getElementById("profileDrawer").classList.remove("open"); }
 
-/* ---------- Add members to group ---------- */
+/* ---------- Add members ---------- */
 function openAddMembers() {
   if (!currentGroupForAdd) return;
   pendingAddMembers = new Set();
-  const existing = new Set(currentGroupForAdd.members || []);
-  const list = document.getElementById("addMemberList");
-  const candidates = allUsers.filter(u => u.uid !== me.uid && !existing.has(u.uid));
-  if (!candidates.length) {
-    list.innerHTML = `<div style="padding:20px;text-align:center;color:var(--text-muted);font-size:13px">No more contacts to add</div>`;
-  } else {
-    list.innerHTML = candidates.map(u => `
-      <label class="pick-item" data-uid="${u.uid}">
-        <input type="checkbox" onchange="togglePendingMember('${u.uid}', this.checked)">
-        ${avatarHtml(u, "small")}
-        <span class="name">${escapeHtml(u.name || "User")}</span>
-      </label>`).join("");
-  }
+  var existing = new Set(currentGroupForAdd.members || []);
+  var list = document.getElementById("addMemberList");
+  var candidates = allUsers.filter(function (u) { return u.uid !== me.uid && !existing.has(u.uid); });
+  list.innerHTML = candidates.length
+    ? candidates.map(function (u) {
+        return '<label class="pick-item" data-uid="' + u.uid + '">' +
+          '<input type="checkbox" onchange="togglePendingMember(\'' + u.uid + '\', this.checked)">' +
+          avatarHtml(u, "small") + '<span class="name">' + escapeHtml(u.name || "User") + "</span></label>";
+      }).join("")
+    : '<div style="padding:20px;text-align:center;color:var(--text-muted);font-size:13px">No more contacts to add</div>';
   document.getElementById("addMembersModal").classList.add("open");
 }
 
 function togglePendingMember(uid, checked) {
-  if (checked) pendingAddMembers.add(uid);
-  else pendingAddMembers.delete(uid);
-  document.querySelector(`.pick-item[data-uid="${uid}"]`)?.classList.toggle("selected", checked);
+  if (checked) pendingAddMembers.add(uid); else pendingAddMembers.delete(uid);
+  var el = document.querySelector('.pick-item[data-uid="' + uid + '"]');
+  if (el) el.classList.toggle("selected", checked);
 }
 
 async function confirmAddMembers() {
-  if (!currentGroupForAdd || pendingAddMembers.size === 0) {
-    showToast("Select at least one contact");
-    return;
-  }
-  const ids = Array.from(pendingAddMembers);
+  if (!currentGroupForAdd || pendingAddMembers.size === 0) { showToast("Select at least one contact"); return; }
+  var ids = Array.from(pendingAddMembers);
   try {
     await db.collection("groups").doc(currentGroupForAdd.id).update({
-      members: firebase.firestore.FieldValue.arrayUnion(...ids)
+      members: firebase.firestore.FieldValue.arrayUnion.apply(null, ids)
     });
-    showToast(`Added ${ids.length} member${ids.length > 1 ? "s" : ""}`);
+    showToast("Added " + ids.length + " member" + (ids.length > 1 ? "s" : ""));
     closeAddMembers();
-    // Refresh local group object
-    const snap = await db.collection("groups").doc(currentGroupForAdd.id).get();
+    var snap = await db.collection("groups").doc(currentGroupForAdd.id).get();
     if (snap.exists) {
-      currentGroupForAdd = { id: snap.id, ...snap.data() };
+      currentGroupForAdd = Object.assign({ id: snap.id }, snap.data());
       openGroupProfile(currentGroupForAdd);
     }
   } catch (e) {
@@ -913,133 +955,98 @@ function closeAddMembers() {
 
 /* ---------- Create Group ---------- */
 function openCreateGroup() {
-  const list = document.getElementById("memberPickList");
-  const users = allUsers.filter(u => u.uid !== me?.uid);
-  list.innerHTML = users.map(u => `
-    <label class="pick-item" data-uid="${u.uid}">
-      <input type="checkbox" class="create-member-cb" value="${u.uid}">
-      ${avatarHtml(u, "small")}
-      <span class="name">${escapeHtml(u.name || "User")}</span>
-    </label>`).join("");
+  var list = document.getElementById("memberPickList");
+  var users = allUsers.filter(function (u) { return u.uid !== (me && me.uid); });
+  list.innerHTML = users.map(function (u) {
+    return '<label class="pick-item" data-uid="' + u.uid + '">' +
+      '<input type="checkbox" class="create-member-cb" value="' + u.uid + '">' +
+      avatarHtml(u, "small") + '<span class="name">' + escapeHtml(u.name || "User") + "</span></label>";
+  }).join("");
   document.getElementById("groupNameInput").value = "";
   document.getElementById("createGroupModal").classList.add("open");
 }
-
-function closeCreateGroup() {
-  document.getElementById("createGroupModal").classList.remove("open");
-}
+function closeCreateGroup() { document.getElementById("createGroupModal").classList.remove("open"); }
 
 async function createGroup() {
-  const name = document.getElementById("groupNameInput").value.trim();
+  var name = document.getElementById("groupNameInput").value.trim();
   if (!name) { showToast("Enter a group name"); return; }
-  const checked = Array.from(document.querySelectorAll(".create-member-cb:checked")).map(c => c.value);
-  const members = [me.uid, ...checked];
+  var checked = Array.prototype.map.call(document.querySelectorAll(".create-member-cb:checked"), function (c) { return c.value; });
   try {
-    const ref = await db.collection("groups").add({
-      name,
-      members,
-      createdBy: me.uid,
+    var ref = await db.collection("groups").add({
+      name: name, members: [me.uid].concat(checked), createdBy: me.uid,
       createdAt: firebase.firestore.FieldValue.serverTimestamp()
     });
     showToast("Group created");
     closeCreateGroup();
     openGroupChat(ref.id);
-  } catch (e) {
-    console.error(e);
-    showToast("Failed to create group");
-  }
+  } catch (e) { console.error(e); showToast("Failed to create group"); }
 }
 
-/* ---------- New Chat ---------- */
+/* ---------- New Chat / Edit Profile ---------- */
 function openNewChat() {
-  const list = document.getElementById("newChatList");
-  const users = allUsers.filter(u => u.uid !== me?.uid);
-  list.innerHTML = users.map(u => `
-    <div class="list-item" onclick="openUserChat('${u.uid}');closeNewChat()">
-      ${avatarHtml(u)}
-      <div class="meta">
-        <span class="name">${escapeHtml(u.name || "User")}</span>
-        <span class="preview">${escapeHtml(u.about || u.email || "")}</span>
-      </div>
-    </div>`).join("");
+  var list = document.getElementById("newChatList");
+  var users = allUsers.filter(function (u) { return u.uid !== (me && me.uid); });
+  list.innerHTML = users.map(function (u) {
+    return '<div class="list-item" onclick="openUserChat(\'' + u.uid + '\');closeNewChat()">' +
+      avatarHtml(u) + '<div class="meta"><span class="name">' + escapeHtml(u.name || "User") + "</span>" +
+      '<span class="preview">' + escapeHtml(u.about || u.email || "") + "</span></div></div>";
+  }).join("");
   document.getElementById("newChatModal").classList.add("open");
 }
+function closeNewChat() { document.getElementById("newChatModal").classList.remove("open"); }
 
-function closeNewChat() {
-  document.getElementById("newChatModal").classList.remove("open");
-}
-
-/* ---------- Edit Profile ---------- */
 function openEditProfile() {
   if (!me) return;
   document.getElementById("editName").value = me.name || "";
   document.getElementById("editAbout").value = me.about || "";
   document.getElementById("editUsername").value = me.username || "";
-  const av = document.getElementById("editAvatar");
-  if (me.photoURL) av.innerHTML = `<img src="${escapeHtml(me.photoURL)}" alt="">`;
+  var av = document.getElementById("editAvatar");
+  if (me.photoURL) av.innerHTML = '<img src="' + escapeHtml(me.photoURL) + '" alt="">';
   else av.textContent = initials(me.name);
   document.getElementById("editProfileModal").classList.add("open");
 }
-
-function closeEditProfile() {
-  document.getElementById("editProfileModal").classList.remove("open");
-}
+function closeEditProfile() { document.getElementById("editProfileModal").classList.remove("open"); }
 
 async function saveProfile() {
   if (!me) return;
-  const name = document.getElementById("editName").value.trim();
-  const about = document.getElementById("editAbout").value.trim();
-  const username = document.getElementById("editUsername").value.trim().replace(/^@/, "");
+  var name = document.getElementById("editName").value.trim();
+  var about = document.getElementById("editAbout").value.trim();
+  var username = document.getElementById("editUsername").value.trim().replace(/^@/, "");
   try {
-    await db.collection("users").doc(me.uid).set({ name, about, username }, { merge: true });
+    await db.collection("users").doc(me.uid).set({ name: name, about: about, username: username }, { merge: true });
     if (auth.currentUser) await auth.currentUser.updateProfile({ displayName: name });
     showToast("Profile updated");
     closeEditProfile();
-  } catch (e) {
-    showToast("Update failed");
-  }
+  } catch (e) { showToast("Update failed"); }
 }
 
 async function changeProfilePic(input) {
-  const file = input.files?.[0];
+  var file = input.files && input.files[0];
   input.value = "";
   if (!file || !me) return;
   showToast("Uploading photo…");
   try {
-    const path = `avatars/${me.uid}_${Date.now()}`;
-    const ref = storage.ref(path);
+    var path = "avatars/" + me.uid + "_" + Date.now();
+    var ref = storage.ref(path);
     await ref.put(file);
-    const url = await ref.getDownloadURL();
+    var url = await ref.getDownloadURL();
     await db.collection("users").doc(me.uid).set({ photoURL: url }, { merge: true });
     if (auth.currentUser) await auth.currentUser.updateProfile({ photoURL: url });
     showToast("Photo updated");
-  } catch (e) {
-    console.error(e);
-    showToast("Photo upload failed");
-  }
+  } catch (e) { console.error(e); showToast("Photo upload failed"); }
 }
 
-/* ---------- Side menu ---------- */
-function openSideMenu() {
-  document.getElementById("sideMenu").classList.add("open");
-}
-function closeSideMenu() {
-  document.getElementById("sideMenu").classList.remove("open");
-}
-
-/* ---------- Calls (placeholder) ---------- */
-function startCall(video) {
-  showToast(video ? "Video call coming soon" : "Voice call coming soon");
-}
-
-/* ---------- Search ---------- */
+function openSideMenu() { document.getElementById("sideMenu").classList.add("open"); }
+function closeSideMenu() { document.getElementById("sideMenu").classList.remove("open"); }
+function startCall(video) { showToast(video ? "Video call coming soon" : "Voice call coming soon"); }
 function onSearch() {
   if (currentTab === "chats") renderChatList();
   else if (currentTab === "contacts") renderContactsList();
 }
 
 /* ---------- Auth state ---------- */
-auth.onAuthStateChanged(async user => {
+auth.onAuthStateChanged(async function (user) {
+  applyThemePrefs();
   if (user) {
     await upsertUser(user);
     me = { uid: user.uid, name: user.displayName, email: user.email, photoURL: user.photoURL };
@@ -1056,8 +1063,10 @@ auth.onAuthStateChanged(async user => {
   }
 });
 
-window.addEventListener("beforeunload", () => setOnline(false));
-document.addEventListener("visibilitychange", () => {
+window.addEventListener("beforeunload", function () { setOnline(false); });
+document.addEventListener("visibilitychange", function () {
   if (document.visibilityState === "visible") setOnline(true);
   else setOnline(false);
 });
+
+applyThemePrefs();
