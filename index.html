@@ -3,402 +3,377 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-  <meta name="theme-color" content="#00a884">
+  <meta name="theme-color" content="#0b141a">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>Easy Talkers</title>
   <link rel="stylesheet" href="css/styles.css">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💬</text></svg>">
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-storage-compat.js"></script>
 </head>
 <body>
-  <div class="app">
-    <!-- ========== LEFT PANEL ========== -->
-    <div class="left" id="leftPanel">
-      <!-- Auth screens -->
-      <div id="authView" class="auth-panel">
-        <div class="auth-logo">👋</div>
+  <div class="app" id="app">
+
+    <!-- ===================== AUTH ===================== -->
+    <div id="authView" class="auth-screen">
+      <div class="auth-card">
+        <div class="auth-logo">💬</div>
         <h1 id="authTitle">Welcome Back</h1>
-        <p class="sub" id="authSub">Sign in to start chatting</p>
+        <p class="auth-sub" id="authSub">Sign in to start chatting</p>
 
         <div id="loginForm">
           <input class="field" id="loginEmail" type="email" placeholder="Email" autocomplete="email">
           <input class="field" id="loginPass" type="password" placeholder="Password" autocomplete="current-password">
-          <button class="btn btn-dark" onclick="doLogin()">Login →</button>
+          <button class="btn btn-primary" onclick="doLogin()">Login</button>
           <p class="auth-msg" id="loginMsg"></p>
-          <p style="margin-top:16px;font-size:14px;color:#667781">Don't have an account?</p>
-          <button class="linkBtn" onclick="showSignup()">Create Account →</button>
+          <p class="auth-switch">Don't have an account? <button class="link" onclick="showSignup()">Create Account</button></p>
         </div>
 
         <div id="signupForm" class="hidden">
           <input class="field" id="signupName" type="text" placeholder="Display Name" autocomplete="name">
           <input class="field" id="signupEmail" type="email" placeholder="Email" autocomplete="email">
           <input class="field" id="signupPass" type="password" placeholder="Password (min 6)" autocomplete="new-password">
-          <button class="btn btn-green" onclick="doRegister()">Create Account</button>
+          <button class="btn btn-primary" onclick="doRegister()">Create Account</button>
           <p class="auth-msg" id="signupMsg"></p>
-          <p style="margin-top:16px;font-size:14px;color:#667781">Already have an account?</p>
-          <button class="linkBtn" onclick="showLogin()">← Back to Login</button>
+          <p class="auth-switch">Already have an account? <button class="link" onclick="showLogin()">Back to Login</button></p>
         </div>
       </div>
+    </div>
 
-      <!-- Main app left (hidden until logged in) -->
-      <div id="mainLeft" class="hidden" style="display:none;flex-direction:column;height:100%">
-        <div class="header-green">
-          <div class="title">
-            <button class="menuBtn" onclick="openMenu()">☰</button>
-            <span id="headerTitle">Easy Talkers</span>
-          </div>
-          <div style="display:flex;gap:6px">
-            <button class="icon-btn" title="New group" onclick="openCreateGroup()">👥</button>
-            <button class="icon-btn" title="New chat" onclick="openNewChat()">✏️</button>
-            <button class="icon-btn" title="Log out" onclick="logout()">🚪</button>
-          </div>
-        </div>
+    <!-- ===================== MAIN APP ===================== -->
+    <div id="mainApp" class="main-app hidden">
 
-        <div class="search-wrap">
+      <!-- LEFT / MAIN PANEL (mobile full width) -->
+      <div class="left-panel" id="leftPanel">
+
+        <!-- Header (dynamic per tab) -->
+        <header class="app-header" id="appHeader">
+          <div class="header-left">
+            <button class="icon-btn menu-btn" id="menuBtn" onclick="openSideMenu()" title="Menu">☰</button>
+            <h1 class="header-title" id="headerTitle">Chats</h1>
+          </div>
+          <div class="header-actions">
+            <button class="icon-btn" onclick="openNewChat()" title="New chat">✏️</button>
+            <button class="icon-btn" onclick="openCreateGroup()" title="New group">👥</button>
+          </div>
+        </header>
+
+        <!-- Search -->
+        <div class="search-bar">
           <div class="search-box">
-            <span style="color:#667781">🔍</span>
-            <input id="searchInput" placeholder="Search…" oninput="onSearch()">
+            <span class="search-icon">🔍</span>
+            <input type="search" id="searchInput" placeholder="Search…" oninput="onSearch()">
           </div>
         </div>
 
-        <!-- Top filters (only on Chats view) -->
+        <!-- Filter chips (Chats only) -->
         <div class="filter-bar" id="filterBar">
-          <button class="filter-chip active" data-filter="all" onclick="setChatFilter('all')">All</button>
-          <button class="filter-chip" data-filter="unread" onclick="setChatFilter('unread')">Unread</button>
-          <button class="filter-chip" data-filter="favorites" onclick="setChatFilter('favorites')">Favorites</button>
-          <button class="filter-chip" data-filter="groups" onclick="setChatFilter('groups')">Groups</button>
+          <button class="chip active" data-filter="all" onclick="setChatFilter('all')">All</button>
+          <button class="chip" data-filter="unread" onclick="setChatFilter('unread')">Unread</button>
+          <button class="chip" data-filter="groups" onclick="setChatFilter('groups')">Groups</button>
+          <button class="chip" data-filter="favorites" onclick="setChatFilter('favorites')">Favorites</button>
         </div>
 
-        <!-- CHATS VIEW -->
-        <div id="viewChats" class="view-panel" style="flex:1;display:flex;flex-direction:column;min-height:0">
-          <div class="chat-list" id="chatList" style="flex:1"></div>
+        <!-- VIEWS -->
+        <div class="views-container">
+          <!-- CHATS -->
+          <section id="viewChats" class="view active">
+            <div class="chat-list" id="chatList"></div>
+          </section>
+
+          <!-- CONTACTS -->
+          <section id="viewContacts" class="view">
+            <div class="section-label">Sorted by last seen</div>
+            <div class="chat-list" id="contactsList"></div>
+          </section>
+
+          <!-- SETTINGS -->
+          <section id="viewSettings" class="view">
+            <div class="settings-list" id="settingsList">
+              <button class="settings-row" onclick="openEditProfile()">
+                <span class="s-icon blue">👤</span>
+                <div class="s-text">
+                  <strong>Account</strong>
+                  <span>Number, Username, Bio</span>
+                </div>
+              </button>
+              <button class="settings-row">
+                <span class="s-icon orange">💬</span>
+                <div class="s-text">
+                  <strong>Chat Settings</strong>
+                  <span>Wallpaper, Night Mode, Animations</span>
+                </div>
+              </button>
+              <button class="settings-row">
+                <span class="s-icon green">🔑</span>
+                <div class="s-text">
+                  <strong>Privacy & Security</strong>
+                  <span>Last Seen, Devices, Passkeys</span>
+                </div>
+              </button>
+              <button class="settings-row">
+                <span class="s-icon red">🔔</span>
+                <div class="s-text">
+                  <strong>Notifications</strong>
+                  <span>Sounds, Calls, Badges</span>
+                </div>
+              </button>
+              <button class="settings-row">
+                <span class="s-icon teal">💾</span>
+                <div class="s-text">
+                  <strong>Data and Storage</strong>
+                  <span>Media download settings</span>
+                </div>
+              </button>
+              <button class="settings-row">
+                <span class="s-icon cyan">📁</span>
+                <div class="s-text">
+                  <strong>Chat Folders</strong>
+                  <span>Sort chats into folders</span>
+                </div>
+              </button>
+              <button class="settings-row">
+                <span class="s-icon indigo">💻</span>
+                <div class="s-text">
+                  <strong>Devices</strong>
+                  <span>Manage connected devices</span>
+                </div>
+              </button>
+              <button class="settings-row">
+                <span class="s-icon amber">🔋</span>
+                <div class="s-text">
+                  <strong>Power Saving</strong>
+                  <span>Reduce power usage on low charge</span>
+                </div>
+              </button>
+              <button class="settings-row">
+                <span class="s-icon purple">🌐</span>
+                <div class="s-text">
+                  <strong>Language</strong>
+                  <span>English</span>
+                </div>
+              </button>
+              <button class="settings-row danger" onclick="logout()">
+                <span class="s-icon red">🚪</span>
+                <div class="s-text">
+                  <strong>Log out</strong>
+                </div>
+              </button>
+            </div>
+          </section>
+
+          <!-- PROFILE -->
+          <section id="viewProfile" class="view">
+            <div class="profile-hero">
+              <div class="profile-avatar-wrap">
+                <div class="avatar huge" id="profileAvatar" onclick="document.getElementById('profilePicInput').click()">KJ</div>
+                <button class="cam-badge" onclick="document.getElementById('profilePicInput').click()">📷</button>
+              </div>
+              <h2 id="profileName">Kojo Jedidiah</h2>
+              <p class="profile-status" id="profileStatus">online</p>
+              <div class="profile-actions">
+                <button class="p-action" onclick="document.getElementById('profilePicInput').click()">
+                  <span>📷</span> Set Photo
+                </button>
+                <button class="p-action" onclick="openEditProfile()">
+                  <span>✏️</span> Edit Info
+                </button>
+                <button class="p-action" onclick="switchTab('settings')">
+                  <span>⚙️</span> Settings
+                </button>
+              </div>
+            </div>
+            <div class="profile-info-card">
+              <div class="info-row">
+                <span class="info-label">Mobile</span>
+                <span class="info-value" id="profilePhone">—</span>
+              </div>
+              <div class="info-row">
+                <span class="info-label">Username</span>
+                <span class="info-value" id="profileUsername">—</span>
+              </div>
+              <div class="info-row">
+                <span class="info-label">About</span>
+                <span class="info-value" id="profileAbout">Hey there! I am using Easy Talkers</span>
+              </div>
+            </div>
+          </section>
         </div>
 
-        <!-- STATUS VIEW -->
-        <div id="viewStatus" class="view-panel hidden" style="flex:1;display:none;flex-direction:column;min-height:0;overflow-y:auto">
-          <div class="status-full-section" id="statusFullSection">
-            <!-- My status + others rendered by JS -->
-          </div>
-        </div>
-
-        <!-- CALLS VIEW -->
-        <div id="viewCalls" class="view-panel hidden" style="flex:1;display:none;flex-direction:column;min-height:0">
-          <div class="chat-list" id="callsList" style="flex:1"></div>
-        </div>
-
-        <!-- CONTACTS VIEW (accessible from new chat) -->
-        <div id="viewContacts" class="view-panel hidden" style="flex:1;display:none;flex-direction:column;min-height:0">
-          <div class="chat-list" id="contactsListMain" style="flex:1"></div>
-        </div>
-
-        <!-- Bottom navigation: Chats · Status · Calls -->
-        <div class="bottom-nav" id="bottomNav">
-          <button class="nav-item active" id="navChats" onclick="switchBottomNav('chats')">
+        <!-- BOTTOM NAV -->
+        <nav class="bottom-nav">
+          <button class="nav-item active" data-tab="chats" onclick="switchTab('chats')">
             <span class="nav-icon">💬</span>
             <span class="nav-label">Chats</span>
+            <span class="nav-badge" id="chatsBadge" hidden>0</span>
           </button>
-          <button class="nav-item" id="navStatus" onclick="switchBottomNav('status')">
-            <span class="nav-icon">◯</span>
-            <span class="nav-label">Status</span>
+          <button class="nav-item" data-tab="contacts" onclick="switchTab('contacts')">
+            <span class="nav-icon">👥</span>
+            <span class="nav-label">Contacts</span>
           </button>
-          <button class="nav-item" id="navCalls" onclick="switchBottomNav('calls')">
-            <span class="nav-icon">📞</span>
-            <span class="nav-label">Calls</span>
+          <button class="nav-item" data-tab="settings" onclick="switchTab('settings')">
+            <span class="nav-icon">⚙️</span>
+            <span class="nav-label">Settings</span>
           </button>
-        </div>
-      </div>
-    </div>
-
-    <!-- ========== RIGHT PANEL ========== -->
-    <div class="right" id="rightPanel">
-      <!-- Empty state -->
-      <div id="emptyState" class="empty-chat">
-        <div class="icon">💬</div>
-        <h2 style="margin-bottom:8px;color:#111b21">Easy Talkers</h2>
-        <p>Select a chat or go to Contacts to start messaging.<br>Your conversations are end-to-end encrypted with Firebase.</p>
+          <button class="nav-item" data-tab="profile" onclick="switchTab('profile')">
+            <span class="nav-icon avatar-mini" id="navProfileAvatar">K</span>
+            <span class="nav-label">Profile</span>
+          </button>
+        </nav>
       </div>
 
-      <!-- Active chat -->
-      <div id="chatView" class="hidden" style="display:none;flex-direction:column;height:100%">
-        <div class="chat-header">
-          <button class="backBtn" onclick="backToUsers()">←</button>
-          <div class="avatar small" id="chatAvatar" onclick="viewCurrentProfile()">U</div>
-          <div class="chat-header-info" onclick="viewCurrentProfile()">
-            <b id="chatName">User</b>
-            <span id="chatStatus">tap for info</span>
-          </div>
-          <button class="icon-btn" id="btnVoiceCall" title="Voice call" style="color:#667781;background:transparent;font-size:18px" onclick="startCall(false)">📞</button>
-          <button class="icon-btn" id="btnVideoCall" title="Video call" style="color:#667781;background:transparent;font-size:18px" onclick="startCall(true)">📹</button>
-          <button class="icon-btn" style="color:#667781;background:transparent" onclick="viewCurrentProfile()">⋮</button>
+      <!-- RIGHT / CHAT PANEL -->
+      <div class="right-panel" id="rightPanel">
+        <div id="emptyState" class="empty-state">
+          <div class="empty-icon">💬</div>
+          <h2>Easy Talkers</h2>
+          <p>Select a chat or open Contacts to start messaging.<br>Conversations are end-to-end encrypted with Firebase.</p>
         </div>
 
-        <div id="msgs"></div>
+        <div id="chatView" class="chat-view hidden">
+          <header class="chat-header">
+            <button class="icon-btn back-btn" onclick="closeChat()">←</button>
+            <div class="avatar small" id="chatAvatar" onclick="openChatProfile()">U</div>
+            <div class="chat-meta" onclick="openChatProfile()">
+              <strong id="chatName">User</strong>
+              <span id="chatSub">tap for info</span>
+            </div>
+            <button class="icon-btn" onclick="startCall(false)" title="Voice call">📞</button>
+            <button class="icon-btn" onclick="startCall(true)" title="Video call">📹</button>
+            <button class="icon-btn" onclick="openChatProfile()" title="More">⋮</button>
+          </header>
 
-        <!-- Attach menu (Photos / Camera / Document) -->
-        <div id="attachMenu" class="attach-menu hidden">
-          <button type="button" class="attach-option" onclick="pickAttachment('gallery')">
-            <span class="attach-icon" style="background:#7c4dff">🖼</span>
-            <span>Gallery</span>
-          </button>
-          <button type="button" class="attach-option" onclick="pickAttachment('camera')">
-            <span class="attach-icon" style="background:#00a884">📷</span>
-            <span>Camera</span>
-          </button>
-          <button type="button" class="attach-option" onclick="pickAttachment('document')">
-            <span class="attach-icon" style="background:#34b7f1">📄</span>
-            <span>Document</span>
-          </button>
-        </div>
+          <div id="msgs" class="msgs"></div>
 
-        <div class="input-bar">
-          <div class="input-actions">
-            <button type="button" title="Emoji" id="emojiBtn" onclick="toggleEmoji();closeAttachMenu()">😊</button>
-            <button type="button" title="Attach" id="attachBtn" onclick="toggleAttachMenu()">📎</button>
+          <div id="attachMenu" class="attach-menu hidden">
+            <button onclick="pickAttachment('gallery')"><span class="a-icon purple">🖼</span> Gallery</button>
+            <button onclick="pickAttachment('camera')"><span class="a-icon green">📷</span> Camera</button>
+            <button onclick="pickAttachment('document')"><span class="a-icon blue">📄</span> Document</button>
           </div>
-          <textarea id="msgInput" rows="1" placeholder="Type a message" oninput="autoResize(this)" onkeydown="handleKey(event)"></textarea>
-          <div class="recording-bar" id="recordingBar">
-            <span>🔴 Recording...</span>
-            <span id="recTime">0:00</span>
-            <button type="button" onclick="cancelRecording()" style="margin-left:auto;background:none;border:none;color:#ea0038;font-weight:700;cursor:pointer">Cancel</button>
+
+          <div class="input-bar">
+            <button class="icon-btn" onclick="toggleEmoji()">😊</button>
+            <button class="icon-btn" onclick="toggleAttachMenu()">📎</button>
+            <textarea id="msgInput" rows="1" placeholder="Type a message" oninput="autoResize(this)" onkeydown="handleKey(event)"></textarea>
+            <button class="send-btn hidden" id="sendBtn" onclick="sendMessage()">➤</button>
+            <button class="mic-btn" id="micBtn" onclick="toggleRecord()" title="Voice message">🎤</button>
           </div>
-          <button type="button" class="send-btn" id="sendBtn" onclick="sendMessage()" style="display:none">➤</button>
-          <button type="button" class="mic-btn" id="micBtn" onclick="toggleRecord()" title="Tap to record voice">🎤</button>
-        </div>
-        <!-- Emoji picker -->
-        <div id="emojiPanel" class="emoji-panel hidden">
-          <div class="emoji-tabs">
-            <button type="button" class="emoji-tab active" data-cat="smileys" onclick="showEmojiCat('smileys')">😊</button>
-            <button type="button" class="emoji-tab" data-cat="gestures" onclick="showEmojiCat('gestures')">👍</button>
-            <button type="button" class="emoji-tab" data-cat="hearts" onclick="showEmojiCat('hearts')">❤️</button>
-            <button type="button" class="emoji-tab" data-cat="objects" onclick="showEmojiCat('objects')">🎉</button>
+
+          <div id="emojiPanel" class="emoji-panel hidden">
+            <div class="emoji-grid" id="emojiGrid"></div>
           </div>
-          <div class="emoji-grid" id="emojiGrid"></div>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- Hidden inputs -->
-  <input type="file" id="fileInput" accept="image/*,video/*" style="display:none" onchange="handleFile(this)">
-  <input type="file" id="camInput" accept="image/*" capture="environment" style="display:none" onchange="handleFile(this)">
-  <input type="file" id="docInput" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.zip,.rar,.csv,.json" style="display:none" onchange="handleFile(this)">
-  <input type="file" id="statusPicInput" accept="image/*" style="display:none" onchange="uploadStatus(this)">
-  <input type="file" id="profilePicInput" accept="image/*" style="display:none" onchange="changeProfilePic(this)">
-
-  <!-- Message actions (long-press / click) -->
-  <div class="modal" id="msgActionModal">
-    <div class="modal-content" style="max-height:40vh">
-      <div class="modal-header">
-        <span>Message</span>
-        <button type="button" onclick="closeMsgActions()" style="background:#f0f2f5;border:none;width:32px;height:32px;border-radius:50%;cursor:pointer">✕</button>
-      </div>
-      <div class="modal-body" style="padding:8px 0">
-        <div class="menu-item" id="msgActionDelete" onclick="deleteSelectedMessage()" style="color:#ea0038">
-          <span class="icon">🗑</span> Delete for me
-        </div>
-        <div class="menu-item" id="msgActionDeleteEveryone" onclick="deleteSelectedMessage(true)" style="color:#ea0038;display:none">
-          <span class="icon">🗑</span> Delete for everyone
-        </div>
-        <div class="menu-item" onclick="closeMsgActions()">
-          <span class="icon">↩️</span> Cancel
-        </div>
-      </div>
-    </div>
-  </div>
+  <!-- Hidden file inputs -->
+  <input type="file" id="fileInput" accept="image/*,video/*" hidden onchange="handleFile(this)">
+  <input type="file" id="camInput" accept="image/*" capture="environment" hidden onchange="handleFile(this)">
+  <input type="file" id="docInput" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.zip,.rar,.csv,.json" hidden onchange="handleFile(this)">
+  <input type="file" id="profilePicInput" accept="image/*" hidden onchange="changeProfilePic(this)">
 
   <!-- Side Menu -->
-  <div id="sideMenu">
-    <div class="menu-overlay" onclick="closeMenu()"></div>
+  <div id="sideMenu" class="side-menu">
+    <div class="menu-overlay" onclick="closeSideMenu()"></div>
     <div class="menu-panel">
       <div class="menu-header">
         <div class="avatar big" id="menuAvatar">U</div>
-        <div style="margin-top:12px;font-size:18px;font-weight:700" id="menuName">User</div>
-        <div style="font-size:13px;opacity:.85" id="menuEmail">email</div>
+        <div class="menu-name" id="menuName">User</div>
+        <div class="menu-email" id="menuEmail">email</div>
       </div>
-      <div style="flex:1;overflow-y:auto;padding:8px 0">
-        <div class="menu-item" onclick="openEditProfile();closeMenu()"><span class="icon">👤</span> Profile</div>
-        <div class="menu-item" onclick="openCreateGroup();closeMenu()"><span class="icon">👥</span> New Group</div>
-        <div class="menu-item" onclick="openTextStatus();closeMenu()"><span class="icon">✏️</span> Text Status</div>
-        <div class="menu-item" onclick="document.getElementById('statusPicInput').click();closeMenu()"><span class="icon">📷</span> Photo Status</div>
-        <div class="menu-item" onclick="openSettings();closeMenu()"><span class="icon">⚙️</span> Settings</div>
-        <div class="menu-item" onclick="logout()"><span class="icon">🚪</span> Log out</div>
+      <div class="menu-items">
+        <button onclick="openEditProfile();closeSideMenu()"><span>👤</span> Profile</button>
+        <button onclick="openCreateGroup();closeSideMenu()"><span>👥</span> New Group</button>
+        <button onclick="switchTab('contacts');closeSideMenu()"><span>📇</span> Contacts</button>
+        <button onclick="switchTab('settings');closeSideMenu()"><span>⚙️</span> Settings</button>
+        <button class="danger" onclick="logout()"><span>🚪</span> Log out</button>
       </div>
     </div>
   </div>
 
-  <!-- Profile / Group Profile Drawer -->
-  <div class="drawer" id="profileDrawer">
-    <div class="drawer-content">
-      <div class="drawer-header">
-        <span id="profileTitle">Profile</span>
-        <button onclick="closeProfileView()" style="background:#f0f2f5;border:none;width:32px;height:32px;border-radius:50%;cursor:pointer">✕</button>
-      </div>
-      <div class="drawer-body" id="profileContent"></div>
+  <!-- Profile / Group Drawer -->
+  <div id="profileDrawer" class="drawer">
+    <div class="drawer-backdrop" onclick="closeDrawer()"></div>
+    <div class="drawer-sheet">
+      <header class="drawer-header">
+        <span id="drawerTitle">Profile</span>
+        <button class="icon-btn" onclick="closeDrawer()">✕</button>
+      </header>
+      <div class="drawer-body" id="drawerBody"></div>
     </div>
   </div>
 
-  <!-- Edit Profile -->
-  <div class="modal" id="editProfileModal">
-    <div class="modal-content" style="max-height:70vh">
-      <div class="modal-header">
+  <!-- Create Group Modal -->
+  <div id="createGroupModal" class="modal">
+    <div class="modal-card">
+      <header class="modal-header">
+        <span>New Group</span>
+        <button class="icon-btn" onclick="closeCreateGroup()">✕</button>
+      </header>
+      <div class="modal-body">
+        <input class="field" id="groupNameInput" placeholder="Group name">
+        <p class="muted small">Select members</p>
+        <div class="member-pick-list" id="memberPickList"></div>
+        <button class="btn btn-primary" onclick="createGroup()">Create Group</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add Members Modal (from group profile) -->
+  <div id="addMembersModal" class="modal">
+    <div class="modal-card">
+      <header class="modal-header">
+        <span>Add Members</span>
+        <button class="icon-btn" onclick="closeAddMembers()">✕</button>
+      </header>
+      <div class="modal-body">
+        <p class="muted small">Choose contacts to add to this group</p>
+        <div class="member-pick-list" id="addMemberList"></div>
+        <button class="btn btn-primary" id="confirmAddMembersBtn" onclick="confirmAddMembers()">Add Selected</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Edit Profile Modal -->
+  <div id="editProfileModal" class="modal">
+    <div class="modal-card">
+      <header class="modal-header">
         <span>Edit Profile</span>
-        <button onclick="closeEditProfile()" style="background:#f0f2f5;border:none;width:32px;height:32px;border-radius:50%;cursor:pointer">✕</button>
-      </div>
-      <div class="modal-body p-16">
-        <div style="text-align:center;margin-bottom:20px">
-          <div class="avatar huge" id="editAvatar" onclick="document.getElementById('profilePicInput').click()" style="margin:0 auto;cursor:pointer">U</div>
-          <p class="muted mt-8" style="font-size:13px">Tap to change photo</p>
+        <button class="icon-btn" onclick="closeEditProfile()">✕</button>
+      </header>
+      <div class="modal-body">
+        <div class="edit-avatar-wrap">
+          <div class="avatar huge" id="editAvatar" onclick="document.getElementById('profilePicInput').click()">U</div>
+          <p class="muted small">Tap to change photo</p>
         </div>
         <input class="field" id="editName" placeholder="Display name">
-        <input class="field" id="editAbout" placeholder="About / Status message">
-        <button class="btn btn-green" onclick="saveProfile()">Save</button>
+        <input class="field" id="editAbout" placeholder="About">
+        <input class="field" id="editUsername" placeholder="Username (optional)">
+        <button class="btn btn-primary" onclick="saveProfile()">Save</button>
       </div>
     </div>
   </div>
 
-  <!-- Create Group -->
-  <div class="modal" id="createGroupModal">
-    <div class="modal-content">
-      <div class="modal-header">
-        <span>New Group</span>
-        <button onclick="closeCreateGroup()" style="background:#f0f2f5;border:none;width:32px;height:32px;border-radius:50%;cursor:pointer">✕</button>
-      </div>
-      <div class="modal-body p-16">
-        <input class="field" id="groupName" placeholder="Group name">
-        <p class="muted mb-8" style="font-size:13px">Select members:</p>
-        <div id="groupMembersList" style="max-height:240px;overflow-y:auto"></div>
-        <button class="btn btn-green mt-8" onclick="createGroup()">Create Group</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- New Chat / Contacts -->
-  <div class="modal" id="newChatModal">
-    <div class="modal-content">
-      <div class="modal-header">
+  <!-- New Chat Modal -->
+  <div id="newChatModal" class="modal">
+    <div class="modal-card">
+      <header class="modal-header">
         <span>New Chat</span>
-        <button onclick="closeNewChat()" style="background:#f0f2f5;border:none;width:32px;height:32px;border-radius:50%;cursor:pointer">✕</button>
-      </div>
+        <button class="icon-btn" onclick="closeNewChat()">✕</button>
+      </header>
       <div class="modal-body">
-        <div class="search-wrap">
-          <div class="search-box">
-            <span>🔍</span>
-            <input id="contactSearch" placeholder="Search contacts" oninput="filterContacts()">
-          </div>
-        </div>
-        <div id="contactsList"></div>
+        <div class="chat-list" id="newChatList"></div>
       </div>
     </div>
   </div>
 
-  <!-- Status Viewer -->
-  <div id="statusViewer">
-    <div class="viewerTop" id="viewerProgress"></div>
-    <div class="viewer-header">
-      <button onclick="closeStatusViewer()" style="background:none;border:none;color:#fff;font-size:24px;cursor:pointer">✕</button>
-      <div class="avatar small" id="viewerAvatar">K</div>
-      <div style="flex:1">
-        <b id="viewerName">User</b>
-        <div id="viewerTime" style="font-size:12px;color:#ccc"></div>
-      </div>
-      <button onclick="openViewersFromViewer()" style="background:rgba(255,255,255,.2);border:none;color:#fff;padding:6px 12px;border-radius:16px;font-size:13px" id="viewerViews">👁 0</button>
-    </div>
-    <div class="viewerContent" id="viewerContent" onclick="nextStatus()"></div>
-    <div style="text-align:center;color:#aaa;font-size:12px;padding-bottom:4px">
-      Tap to skip • <span id="statusCountdown">5</span>s
-    </div>
-    <div class="viewer-footer">
-      <input id="statusReply" placeholder="Reply..." onkeydown="if(event.key==='Enter')replyStatus()">
-      <button onclick="replyStatus()" style="padding:12px 18px;border-radius:24px;border:none;background:#00a884;color:#fff;font-weight:600">➤</button>
-    </div>
-  </div>
+  <!-- Toast -->
+  <div id="toast" class="toast"></div>
 
-  <!-- Viewers Drawer -->
-  <div class="drawer" id="viewersDrawer">
-    <div class="drawer-content">
-      <div class="drawer-header">
-        <div>
-          <div id="viewersTitle">👁 Viewers</div>
-          <div id="viewersSubtitle" style="font-size:12px;font-weight:400;color:#667781"></div>
-        </div>
-        <button onclick="closeViewersDrawer()" style="background:#f0f2f5;border:none;width:32px;height:32px;border-radius:50%;cursor:pointer">✕</button>
-      </div>
-      <div class="drawer-body" id="viewersListContent"></div>
-    </div>
-  </div>
-
-  <!-- Text Status -->
-  <div class="modal" id="textStatusModal">
-    <div class="modal-content" style="max-height:70vh">
-      <div class="modal-header">
-        <span>Text Status</span>
-        <button onclick="closeTextStatus()" style="background:#f0f2f5;border:none;width:32px;height:32px;border-radius:50%;cursor:pointer">✕</button>
-      </div>
-      <div class="modal-body p-16">
-        <div id="textStatusPreview" style="min-height:160px;border-radius:12px;background:#00a884;color:#fff;display:flex;align-items:center;justify-content:center;padding:24px;font-size:22px;text-align:center;margin-bottom:16px;font-weight:600;line-height:1.35">
-          Type your status…
-        </div>
-        <textarea class="field" id="textStatusInput" rows="3" placeholder="What's on your mind?" style="resize:vertical;min-height:80px" oninput="previewTextStatus()"></textarea>
-        <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
-          <button class="color-swatch" style="background:#00a884" onclick="setStatusBg('#00a884')"></button>
-          <button class="color-swatch" style="background:#128c7e" onclick="setStatusBg('#128c7e')"></button>
-          <button class="color-swatch" style="background:#075e54" onclick="setStatusBg('#075e54')"></button>
-          <button class="color-swatch" style="background:#34b7f1" onclick="setStatusBg('#34b7f1')"></button>
-          <button class="color-swatch" style="background:#7c4dff" onclick="setStatusBg('#7c4dff')"></button>
-          <button class="color-swatch" style="background:#e91e63" onclick="setStatusBg('#e91e63')"></button>
-          <button class="color-swatch" style="background:#ff9800" onclick="setStatusBg('#ff9800')"></button>
-          <button class="color-swatch" style="background:#111b21" onclick="setStatusBg('#111b21')"></button>
-        </div>
-        <button class="btn btn-green" style="margin-top:16px" onclick="postTextStatus()">Post Status</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Settings -->
-  <div class="modal" id="settingsModal">
-    <div class="modal-content">
-      <div class="modal-header">
-        <span>Settings</span>
-        <button onclick="closeSettings()" style="background:#f0f2f5;border:none;width:32px;height:32px;border-radius:50%;cursor:pointer">✕</button>
-      </div>
-      <div class="modal-body p-16">
-        <p class="muted" style="font-size:13px;margin-bottom:12px">Easy Talkers • Connected to Firebase</p>
-        <div class="menu-item" style="padding-left:0" onclick="openEditProfile();closeSettings()"><span class="icon">👤</span> Account</div>
-        <div class="menu-item" style="padding-left:0"><span class="icon">🔔</span> Notifications (browser)</div>
-        <div class="menu-item" style="padding-left:0" onclick="clearLocalData()"><span class="icon">🗑</span> Clear local cache</div>
-        <div class="menu-item" style="padding-left:0;color:#ea0038" onclick="logout()"><span class="icon">🚪</span> Log out</div>
-        <p style="margin-top:24px;font-size:12px;color:#999;text-align:center">v2.1 • Chats · Calls · Status</p>
-      </div>
-    </div>
-  </div>
-
-  <!-- ========== CALL OVERLAY ========== -->
-  <div id="callOverlay" class="call-overlay hidden">
-    <video id="remoteVideo" autoplay playsinline></video>
-    <video id="localVideo" autoplay playsinline muted></video>
-    <div class="call-ui">
-      <div class="call-avatar" id="callAvatar">U</div>
-      <div class="call-name" id="callName">User</div>
-      <div class="call-status" id="callStatusText">Calling…</div>
-      <div class="call-timer" id="callTimer" style="display:none">00:00</div>
-      <div class="call-actions" id="callActions">
-        <button class="call-btn mute" id="btnMute" onclick="toggleMute()" title="Mute">🔇</button>
-        <button class="call-btn end" onclick="endCall()" title="End call">📵</button>
-        <button class="call-btn cam" id="btnCamToggle" onclick="toggleCamera()" title="Camera">📷</button>
-      </div>
-      <div class="call-actions" id="incomingActions" style="display:none">
-        <button class="call-btn end" onclick="rejectCall()" title="Decline">📵</button>
-        <button class="call-btn accept" onclick="acceptCall()" title="Accept">📞</button>
-      </div>
-    </div>
-  </div>
-
-  <div id="toast"></div>
-
-  <!-- Firebase SDKs -->
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>
