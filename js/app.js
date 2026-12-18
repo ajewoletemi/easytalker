@@ -224,7 +224,7 @@ function requestBrowserNotif() {
   history.pushState({ et: 1 }, "", location.href);
   window.addEventListener("popstate", function () {
     history.pushState({ et: 1 }, "", location.href);
-    var modals = ["chatSettingsModal", "notifSettingsModal", "privacySettingsModal", "dataSettingsModal", "foldersSettingsModal", "devicesSettingsModal", "powerSettingsModal", "languageSettingsModal", "textStatusModal", "addMembersModal", "createGroupModal", "editProfileModal", "newChatModal"];
+    var modals = ["chatSettingsModal", "notifSettingsModal", "privacySettingsModal", "dataSettingsModal", "foldersSettingsModal", "devicesSettingsModal", "powerSettingsModal", "languageSettingsModal", "statusMenuModal", "textStatusModal", "addMembersModal", "createGroupModal", "editProfileModal", "newChatModal"];
     for (var i = 0; i < modals.length; i++) {
       var el = document.getElementById(modals[i]);
       if (el && el.classList.contains("open")) { el.classList.remove("open"); return; }
@@ -452,11 +452,18 @@ function renderStatusBar() {
 }
 
 function openStatusMenu() {
-  // Simple choice: photo or text
-  if (confirm("Post photo status?\n\nOK = Photo\nCancel = Text status")) {
-    document.getElementById("statusPicInput").click();
-  } else {
-    openTextStatus();
+  document.getElementById("statusMenuModal").classList.add("open");
+}
+function closeStatusMenu() {
+  document.getElementById("statusMenuModal").classList.remove("open");
+}
+function pickStatusPhoto() {
+  closeStatusMenu();
+  var input = document.getElementById("statusPicInput");
+  if (input) {
+    input.value = "";
+    // defer so modal closes before picker opens (mobile Safari)
+    setTimeout(function () { input.click(); }, 120);
   }
 }
 
@@ -464,7 +471,8 @@ var statusBgPick = "#00a884";
 
 function openTextStatus() {
   statusBgPick = "#00a884";
-  document.getElementById("textStatusInput").value = "";
+  var ta = document.getElementById("textStatusInput");
+  if (ta) ta.value = "";
   document.getElementById("textStatusModal").classList.add("open");
 }
 function closeTextStatus() {
@@ -496,8 +504,40 @@ async function postTextStatus() {
     showToast("Status posted");
   } catch (e) {
     console.error(e);
-    showToast("Status failed: " + (e.message || "permission or network"));
+    showToast("Status failed — check Firestore rules for statuses");
   }
+}
+
+/** Compress image to JPEG blob under maxSize px */
+function compressImageFile(file, maxSide, quality) {
+  maxSide = maxSide || 1280;
+  quality = quality || 0.72;
+  return new Promise(function (resolve, reject) {
+    var img = new Image();
+    var url = URL.createObjectURL(file);
+    img.onload = function () {
+      URL.revokeObjectURL(url);
+      var w = img.width, h = img.height;
+      if (w > maxSide || h > maxSide) {
+        if (w >= h) { h = Math.round(h * maxSide / w); w = maxSide; }
+        else { w = Math.round(w * maxSide / h); h = maxSide; }
+      }
+      var canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      var ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0, w, h);
+      canvas.toBlob(function (blob) {
+        if (blob) resolve(blob);
+        else reject(new Error("compress failed"));
+      }, "image/jpeg", quality);
+    };
+    img.onerror = function () {
+      URL.revokeObjectURL(url);
+      reject(new Error("image load failed"));
+    };
+    img.src = url;
+  });
 }
 
 async function uploadStatus(input) {
@@ -509,11 +549,60 @@ async function uploadStatus(input) {
     return;
   }
   showToast("Uploading status…");
+
+  var blob = file;
   try {
-    var path = "status/" + me.uid + "/" + Date.now() + "_" + (file.name || "img.jpg").replace(/[^\w.\-]/g, "_");
-    var ref = storage.ref(path);
-    var snapshot = await ref.put(file, { contentType: file.type });
-    var url = await snapshot.ref.getDownloadURL();
+    blob = await compressImageFile(file, 1280, 0.72);
+  } catch (ce) {
+    console.warn("compress skip", ce);
+    blob = file;
+  }
+
+  // Try several storage paths in case rules differ
+  var paths = [
+    "status/" + me.uid + "/" + Date.now() + ".jpg",
+    "statuses/" + me.uid + "/" + Date.now() + ".jpg",
+    "uploads/" + me.uid + "/status_" + Date.now() + ".jpg"
+  ];
+
+  var url = null;
+  var lastErr = null;
+  for (var i = 0; i < paths.length; i++) {
+    try {
+      var ref = storage.ref(paths[i]);
+      var snapshot = await ref.put(blob, { contentType: "image/jpeg" });
+      url = await snapshot.ref.getDownloadURL();
+      break;
+    } catch (e) {
+      lastErr = e;
+      console.warn("status path failed", paths[i], e);
+    }
+  }
+
+  // Fallback: store small data-URL in Firestore if Storage blocked (max ~700KB)
+  if (!url) {
+    try {
+      var small = await compressImageFile(file, 640, 0.55);
+      url = await new Promise(function (resolve, reject) {
+        var reader = new FileReader();
+        reader.onload = function () { resolve(reader.result); };
+        reader.onerror = reject;
+        reader.readAsDataURL(small);
+      });
+      if (url.length > 900000) {
+        showToast("Image too large and Storage blocked — use Text status or fix Storage rules");
+        return;
+      }
+      showToast("Saving status without cloud storage…");
+    } catch (fe) {
+      console.error(fe);
+      var msg = (lastErr && (lastErr.code || lastErr.message)) || "upload failed";
+      showToast("Status failed: " + msg);
+      return;
+    }
+  }
+
+  try {
     await db.collection("statuses").add({
       uid: me.uid,
       type: "image",
@@ -525,13 +614,8 @@ async function uploadStatus(input) {
     });
     showToast("Status posted");
   } catch (e) {
-    console.error("status upload", e);
-    var msg = (e && e.code) ? e.code : (e.message || "unknown");
-    if (String(msg).indexOf("storage") >= 0 || String(msg).indexOf("unauthorized") >= 0) {
-      showToast("Storage permission denied — check Firebase Storage rules");
-    } else {
-      showToast("Status failed: " + msg);
-    }
+    console.error("status firestore", e);
+    showToast("Status failed — check Firestore rules for statuses collection");
   }
 }
 
