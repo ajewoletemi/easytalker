@@ -1616,3 +1616,48 @@ body.theme-light .msgs.wall-leaves {
   background-image: url("data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' fill-rule='evenodd'%3E%3Cg fill='%23000000' fill-opacity='0.05'%3E%3Cpath d='M36 34v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm0-30V0h-2v4h-4v2h4v4h2V6h4V4h-4zM6 34v-4H4v4H0v2h4v4h2v-4h4v-2H6zM6 4V0H4v4H0v2h4v4h2V6h4V4H6z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
 }
 
+
+/* Status viewers panel */
+.sv-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  font-size: 12px;
+  opacity: .85;
+}
+.sv-viewers-btn {
+  background: rgba(255,255,255,.15);
+  color: #fff;
+  border: none;
+  border-radius: 16px;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.sv-viewers-panel {
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  max-height: 45%;
+  background: var(--bg-elevated);
+  border-radius: 16px 16px 0 0;
+  color: var(--text);
+  overflow-y: auto;
+  z-index: 5;
+}
+.sv-viewers-panel.hidden { display: none; }
+.sv-viewers-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+  font-size: 14px;
+}
+#svViewersList { padding: 8px 0 20px; }
+
+select.field {
+  appearance: auto;
+  -webkit-appearance: menulist;
+}
