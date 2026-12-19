@@ -711,6 +711,33 @@
     </div>
   </div>
 
+  <!-- Call overlay -->
+  <div id="callOverlay" class="call-overlay hidden">
+    <div class="call-bg"></div>
+    <video id="callRemoteVideo" class="call-remote-video" autoplay playsinline></video>
+    <video id="callLocalVideo" class="call-local-video" autoplay playsinline muted></video>
+    <div class="call-ui">
+      <div class="call-peer">
+        <div class="avatar huge" id="callPeerAvatar">U</div>
+        <h2 id="callPeerName">User</h2>
+        <p id="callStatusText">Calling…</p>
+        <p id="callTimer" class="call-timer" hidden>00:00</p>
+      </div>
+      <div class="call-actions" id="callActionsOutgoing">
+        <button type="button" class="call-btn end" onclick="endCall()" title="Cancel">📵</button>
+      </div>
+      <div class="call-actions hidden" id="callActionsIncoming">
+        <button type="button" class="call-btn decline" onclick="rejectCall()" title="Decline">📵</button>
+        <button type="button" class="call-btn accept" onclick="acceptCall()" title="Accept">📞</button>
+      </div>
+      <div class="call-actions hidden" id="callActionsActive">
+        <button type="button" class="call-btn" id="callMuteBtn" onclick="toggleCallMute()" title="Mute">🎤</button>
+        <button type="button" class="call-btn" id="callCamBtn" onclick="toggleCallCamera()" title="Camera">📹</button>
+        <button type="button" class="call-btn end" onclick="endCall()" title="End">📵</button>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast"></div>
 
   <script src="js/app.js"></script>
