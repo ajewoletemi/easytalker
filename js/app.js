@@ -555,34 +555,82 @@ function showSignup() {
   document.getElementById("authSub").textContent = "Join Easy Talkers";
 }
 
+function authErrorText(e) {
+  if (!e) return "Something went wrong";
+  var code = e.code || "";
+  var map = {
+    "auth/invalid-email": "Invalid email address",
+    "auth/user-disabled": "This account is disabled",
+    "auth/user-not-found": "No account with this email",
+    "auth/wrong-password": "Wrong password",
+    "auth/invalid-credential": "Wrong email or password",
+    "auth/too-many-requests": "Too many attempts. Try again later",
+    "auth/network-request-failed": "Network error. Check your connection",
+    "auth/email-already-in-use": "Email already registered",
+    "auth/weak-password": "Password must be at least 6 characters",
+    "auth/operation-not-allowed": "Email/password sign-in is disabled in Firebase Console"
+  };
+  if (map[code]) return map[code];
+  return (e.message || "Login failed").replace("Firebase: ", "").replace(/\(auth\/.*\)\.?/, "").trim();
+}
+
 async function doLogin() {
-  var email = document.getElementById("loginEmail").value.trim();
-  var pass = document.getElementById("loginPass").value;
+  var emailEl = document.getElementById("loginEmail");
+  var passEl = document.getElementById("loginPass");
   var msg = document.getElementById("loginMsg");
-  msg.textContent = "";
-  if (!email || !pass) { msg.textContent = "Enter email and password"; return; }
-  try { await auth.signInWithEmailAndPassword(email, pass); }
-  catch (e) { msg.textContent = (e.message || "").replace("Firebase: ", "").replace(/\(auth\/.*\)/, ""); }
+  var btn = document.getElementById("loginBtn");
+  var email = (emailEl && emailEl.value || "").trim();
+  var pass = (passEl && passEl.value) || "";
+  if (msg) msg.textContent = "";
+  if (!auth) {
+    if (msg) msg.textContent = "Firebase Auth not loaded. Check js/app.js and internet.";
+    return;
+  }
+  if (!email || !pass) {
+    if (msg) msg.textContent = "Enter email and password";
+    return;
+  }
+  if (btn) { btn.disabled = true; btn.textContent = "Signing in…"; }
+  try {
+    await auth.signInWithEmailAndPassword(email, pass);
+    if (msg) msg.textContent = "Success…";
+  } catch (e) {
+    console.error("login", e);
+    if (msg) msg.textContent = authErrorText(e);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "Login"; }
+  }
 }
 
 async function doRegister() {
-  var name = document.getElementById("signupName").value.trim();
-  var email = document.getElementById("signupEmail").value.trim();
-  var pass = document.getElementById("signupPass").value;
+  var name = (document.getElementById("signupName").value || "").trim();
+  var email = (document.getElementById("signupEmail").value || "").trim();
+  var pass = document.getElementById("signupPass").value || "";
   var msg = document.getElementById("signupMsg");
-  msg.textContent = "";
-  if (!name || !email || !pass) { msg.textContent = "All fields required"; return; }
-  if (pass.length < 6) { msg.textContent = "Password must be at least 6 characters"; return; }
+  var btn = document.getElementById("signupBtn");
+  if (msg) msg.textContent = "";
+  if (!auth) {
+    if (msg) msg.textContent = "Firebase Auth not loaded. Check js/app.js and internet.";
+    return;
+  }
+  if (!name || !email || !pass) { if (msg) msg.textContent = "All fields required"; return; }
+  if (pass.length < 6) { if (msg) msg.textContent = "Password must be at least 6 characters"; return; }
+  if (btn) { btn.disabled = true; btn.textContent = "Creating…"; }
   try {
     var cred = await auth.createUserWithEmailAndPassword(email, pass);
     await cred.user.updateProfile({ displayName: name });
-    await db.collection("users").doc(cred.user.uid).set({
-      uid: cred.user.uid, name: name, email: email, photoURL: "", about: "Hey there! I am using Easy Talkers",
-      username: "", createdAt: firebase.firestore.FieldValue.serverTimestamp(),
-      lastSeen: firebase.firestore.FieldValue.serverTimestamp(), online: true
-    }, { merge: true });
+    if (db) {
+      await db.collection("users").doc(cred.user.uid).set({
+        uid: cred.user.uid, name: name, email: email, photoURL: "", about: "Hey there! I am using Easy Talkers",
+        username: "", createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+        lastSeen: firebase.firestore.FieldValue.serverTimestamp(), online: true
+      }, { merge: true });
+    }
   } catch (e) {
-    msg.textContent = (e.message || "").replace("Firebase: ", "").replace(/\(auth\/.*\)/, "");
+    console.error("register", e);
+    if (msg) msg.textContent = authErrorText(e);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "Create Account"; }
   }
 }
 
