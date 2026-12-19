@@ -1028,6 +1028,22 @@ function showStatusSlide() {
     }
   }
 
+  updateStatusReactionUI(s);
+
+  var commentRow = document.getElementById("svCommentRow");
+  var commentInput = document.getElementById("svCommentInput");
+  if (commentRow) {
+    if (s.uid === (me && me.uid)) {
+      commentRow.style.display = "none";
+    } else {
+      commentRow.style.display = "flex";
+      if (commentInput) {
+        commentInput.value = "";
+        commentInput.placeholder = "Reply to " + ((u.name || "User").split(" ")[0]) + "…";
+      }
+    }
+  }
+
   var fill = document.getElementById("svFill" + statusIdx);
   if (fill) {
     fill.style.transition = "none";
@@ -1052,22 +1068,133 @@ function showStatusSlide() {
   };
 }
 
+function updateStatusReactionUI(s) {
+  var reactions = s.reactions || {};
+  var counts = {};
+  var myReact = me ? reactions[me.uid] : null;
+  Object.keys(reactions).forEach(function (uid) {
+    var e = reactions[uid];
+    counts[e] = (counts[e] || 0) + 1;
+  });
+  document.querySelectorAll(".sv-react").forEach(function (btn) {
+    var em = btn.getAttribute("data-emoji");
+    btn.classList.toggle("active", myReact === em);
+  });
+  var countEl = document.getElementById("svReactCount");
+  if (countEl) {
+    var parts = Object.keys(counts).map(function (e) { return e + " " + counts[e]; });
+    var total = Object.keys(reactions).length;
+    countEl.textContent = total ? (parts.join("  ·  ") + "  ·  " + total + " reaction" + (total === 1 ? "" : "s")) : "Tap an emoji to react";
+  }
+}
+
+async function reactToStatus(emoji) {
+  var s = statusQueue[statusIdx];
+  if (!s || !s.id || !me) return;
+  clearTimeout(statusTimer);
+  try {
+    var reactions = Object.assign({}, s.reactions || {});
+    if (reactions[me.uid] === emoji) {
+      delete reactions[me.uid];
+    } else {
+      reactions[me.uid] = emoji;
+    }
+    await db.collection("statuses").doc(s.id).update({ reactions: reactions });
+    s.reactions = reactions;
+    var idx = statuses.findIndex(function (x) { return x.id === s.id; });
+    if (idx >= 0) statuses[idx].reactions = reactions;
+    updateStatusReactionUI(s);
+    showToast(reactions[me.uid] ? "Reacted " + emoji : "Reaction removed");
+  } catch (e) {
+    console.error(e);
+    showToast("Could not react — check Firestore rules");
+  }
+  var delay = (powerPrefs && powerPrefs.status) ? 8000 : 5000;
+  statusTimer = setTimeout(function () {
+    statusIdx++;
+    showStatusSlide();
+  }, delay);
+}
+
+async function sendStatusComment() {
+  var s = statusQueue[statusIdx];
+  var input = document.getElementById("svCommentInput");
+  if (!s || !me || !input) return;
+  var text = input.value.trim();
+  if (!text) { showToast("Write a reply first"); return; }
+  if (s.uid === me.uid) { showToast("That's your status"); return; }
+
+  clearTimeout(statusTimer);
+  var owner = allUsers.find(function (u) { return u.uid === s.uid; }) || {};
+  var ownerName = owner.name || "them";
+  var replyText = "↩️ Status reply: " + text;
+
+  try {
+    try {
+      await db.collection("statuses").doc(s.id).update({
+        comments: firebase.firestore.FieldValue.arrayUnion({
+          from: me.uid,
+          text: text,
+          at: Date.now()
+        })
+      });
+    } catch (_) {}
+
+    await db.collection("messages").add({
+      from: me.uid,
+      to: s.uid,
+      text: replyText,
+      type: "text",
+      statusReply: true,
+      statusId: s.id || "",
+      createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+      participants: [me.uid, s.uid].sort()
+    });
+
+    input.value = "";
+    showToast("Reply sent to " + ownerName.split(" ")[0]);
+    closeStatusViewer();
+    openUserChat(s.uid);
+  } catch (e) {
+    console.error(e);
+    showToast("Could not send reply");
+  }
+}
+
 function showStatusViewers() {
   var s = statusQueue[statusIdx];
   if (!s) return;
   clearTimeout(statusTimer);
   var panel = document.getElementById("svViewersPanel");
   var list = document.getElementById("svViewersList");
+  var title = document.getElementById("svPanelTitle");
   var viewers = s.viewers || [];
+  var reactions = s.reactions || {};
+  var html = "";
+
+  var reactUsers = Object.keys(reactions);
+  if (reactUsers.length) {
+    html += '<div style="padding:10px 14px 4px;font-size:11px;color:var(--text-muted);text-transform:uppercase;font-weight:700">Reactions</div>';
+    html += reactUsers.map(function (uid) {
+      var u = allUsers.find(function (x) { return x.uid === uid; }) || { name: "User", uid: uid };
+      return '<div class="list-item" style="padding:10px 14px">' + avatarHtml(u, "small") +
+        '<div class="meta"><span class="name">' + escapeHtml(u.name || "User") + '</span></div>' +
+        '<span style="font-size:20px">' + escapeHtml(reactions[uid]) + "</span></div>";
+    }).join("");
+  }
+
+  if (title) title.textContent = "Viewed by";
+  html += '<div style="padding:10px 14px 4px;font-size:11px;color:var(--text-muted);text-transform:uppercase;font-weight:700">Viewers</div>';
   if (!viewers.length) {
-    list.innerHTML = '<div style="padding:20px;text-align:center;color:var(--text-muted);font-size:13px">No viewers yet</div>';
+    html += '<div style="padding:16px;text-align:center;color:var(--text-muted);font-size:13px">No viewers yet</div>';
   } else {
-    list.innerHTML = viewers.map(function (uid) {
+    html += viewers.map(function (uid) {
       var u = allUsers.find(function (x) { return x.uid === uid; }) || { name: "User", uid: uid };
       return '<div class="list-item" style="padding:10px 14px">' + avatarHtml(u, "small") +
         '<div class="meta"><span class="name">' + escapeHtml(u.name || "User") + "</span></div></div>";
     }).join("");
   }
+  list.innerHTML = html;
   panel.classList.remove("hidden");
 }
 
