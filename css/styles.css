@@ -144,6 +144,7 @@ a { color: var(--accent); }
 }
 
 .btn:active { transform: scale(.98); }
+.btn:disabled { opacity: .6; pointer-events: none; }
 .btn-primary {
   background: var(--accent);
   color: #fff;
