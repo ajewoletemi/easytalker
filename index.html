@@ -684,13 +684,27 @@
       <div class="sv-user" id="svUser"></div>
     </div>
     <div class="sv-body" id="svBody"></div>
-    <div class="sv-footer">
-      <span>Tap to skip</span>
-      <button type="button" class="sv-viewers-btn" id="svViewersBtn" onclick="showStatusViewers()" style="display:none">👁 Viewers</button>
+    <div class="sv-reactions" id="svReactions">
+      <button type="button" class="sv-react" data-emoji="❤️" onclick="reactToStatus('❤️')">❤️</button>
+      <button type="button" class="sv-react" data-emoji="😂" onclick="reactToStatus('😂')">😂</button>
+      <button type="button" class="sv-react" data-emoji="😮" onclick="reactToStatus('😮')">😮</button>
+      <button type="button" class="sv-react" data-emoji="😢" onclick="reactToStatus('😢')">😢</button>
+      <button type="button" class="sv-react" data-emoji="🔥" onclick="reactToStatus('🔥')">🔥</button>
+      <button type="button" class="sv-react" data-emoji="👍" onclick="reactToStatus('👍')">👍</button>
+    </div>
+    <div class="sv-footer sv-footer-col">
+      <div class="sv-footer-top">
+        <span id="svReactCount" class="sv-react-count"></span>
+        <button type="button" class="sv-viewers-btn" id="svViewersBtn" onclick="showStatusViewers()" style="display:none">👁 Viewers</button>
+      </div>
+      <div class="sv-comment-row" id="svCommentRow">
+        <input type="text" id="svCommentInput" class="sv-comment-input" placeholder="Reply to status…" maxlength="500" onkeydown="if(event.key==='Enter'){event.preventDefault();sendStatusComment();}">
+        <button type="button" class="sv-comment-send" onclick="sendStatusComment()">➤</button>
+      </div>
     </div>
     <div id="svViewersPanel" class="sv-viewers-panel hidden">
       <div class="sv-viewers-head">
-        <strong>Viewed by</strong>
+        <strong id="svPanelTitle">Viewed by</strong>
         <button class="icon-btn" onclick="hideStatusViewers()">✕</button>
       </div>
       <div id="svViewersList"></div>
