@@ -1710,3 +1710,74 @@ select.field {
 .left-panel.settings-sub .header-actions {
   display: none !important;
 }
+
+/* Status reactions + comment */
+.sv-reactions {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 12px 4px;
+  flex-wrap: wrap;
+}
+.sv-react {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: rgba(255,255,255,.12);
+  border: none;
+  font-size: 22px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform .12s, background .15s;
+}
+.sv-react:active { transform: scale(1.15); }
+.sv-react.active {
+  background: rgba(0,168,132,.45);
+  box-shadow: 0 0 0 2px #00a884;
+}
+.sv-footer-col {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 8px 12px max(12px, env(safe-area-inset-bottom));
+  opacity: 1;
+}
+.sv-footer-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+}
+.sv-react-count {
+  color: rgba(255,255,255,.85);
+  font-size: 12px;
+}
+.sv-comment-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sv-comment-input {
+  flex: 1;
+  border: none;
+  outline: none;
+  background: rgba(255,255,255,.12);
+  color: #fff;
+  border-radius: 22px;
+  padding: 10px 16px;
+  font-size: 14px;
+}
+.sv-comment-input::placeholder { color: rgba(255,255,255,.5); }
+.sv-comment-send {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: #00a884;
+  color: #fff;
+  border: none;
+  font-size: 16px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
