@@ -759,6 +759,16 @@
     </div>
   </div>
 
+  
+  <!-- Message actions -->
+  <div id="msgActionMenu" class="msg-action-menu">
+    <div class="msg-action-sheet">
+      <button type="button" onclick="deleteMessageForMe()">Delete for me</button>
+      <button type="button" id="msgDelEveryone" onclick="deleteMessageForEveryone()">Delete for everyone</button>
+      <button type="button" class="cancel" onclick="closeMsgMenu()">Cancel</button>
+    </div>
+  </div>
+
   <div id="toast" class="toast"></div>
 
   <!-- Standalone login (works even if app.js has errors) -->
