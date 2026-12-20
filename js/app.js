@@ -1554,21 +1554,142 @@ function renderMessages(msgs) {
   var el = document.getElementById("msgs");
   var html = "", lastDay = "";
   msgs.forEach(function (m) {
+    // Hide messages deleted for me
+    var deletedFor = m.deletedFor || [];
+    if (me && deletedFor.indexOf(me.uid) >= 0) return;
+    if (m.deletedForEveryone && m.type !== "call") {
+      // still show placeholder for everyone-delete of normal msgs
+    }
+
     var day = m.createdAt ? new Date(m.createdAt.toMillis ? m.createdAt.toMillis() : m.createdAt).toLocaleDateString() : "";
     if (day && day !== lastDay) { html += '<div class="msg-day">' + escapeHtml(day) + "</div>"; lastDay = day; }
     var mine = m.from === (me && me.uid);
     var sender = !mine && chattingGroup ? ((allUsers.find(function (u) { return u.uid === m.from; }) || {}).name || "User") : "";
-    var body = escapeHtml(m.text || "");
-    if (m.type === "image" && m.url) body = '<img src="' + escapeHtml(m.url) + '" style="max-width:220px;border-radius:8px;display:block;margin-bottom:4px" alt="">' + body;
-    if (m.type === "audio" && m.url) body = '<audio controls src="' + escapeHtml(m.url) + '" style="max-width:200px;height:32px"></audio>';
-    if (m.type === "file" && m.url) body = '<a href="' + escapeHtml(m.url) + '" target="_blank" rel="noopener">File: ' + escapeHtml(m.fileName || "File") + "</a>";
-    html += '<div class="bubble ' + (mine ? "out" : "in") + '">' +
+
+    // Call log bubbles
+    if (m.type === "call") {
+      var icon = m.callType === "video" ? "📹" : "📞";
+      var label = m.text || callLogLabel(m);
+      html += '<div class="bubble call-log ' + (mine ? "out" : "in") + '" data-id="' + escapeHtml(m.id) + '">' +
+        '<div class="call-log-body">' + icon + ' ' + escapeHtml(label) + '</div>' +
+        '<span class="time">' + formatTime(m.createdAt) + "</span></div>";
+      return;
+    }
+
+    var body = "";
+    if (m.deletedForEveryone) {
+      body = '<span class="deleted-msg">🚫 This message was deleted</span>';
+    } else {
+      body = escapeHtml(m.text || "");
+      if (m.type === "image" && m.url) body = '<img src="' + escapeHtml(m.url) + '" style="max-width:220px;border-radius:8px;display:block;margin-bottom:4px" alt="">' + body;
+      if (m.type === "audio" && m.url) body = '<audio controls src="' + escapeHtml(m.url) + '" style="max-width:200px;height:32px"></audio>';
+      if (m.type === "file" && m.url) body = '<a href="' + escapeHtml(m.url) + '" target="_blank" rel="noopener">File: ' + escapeHtml(m.fileName || "File") + "</a>";
+    }
+
+    html += '<div class="bubble ' + (mine ? "out" : "in") + '" data-id="' + escapeHtml(m.id) + '" data-mine="' + (mine ? "1" : "0") + '" oncontextmenu="return showMsgMenu(event,\'' + escapeHtml(m.id) + '\',' + (mine ? "true" : "false") + ',' + (m.deletedForEveryone ? "true" : "false") + ')" onclick="onMsgTap(event,\'' + escapeHtml(m.id) + '\',' + (mine ? "true" : "false") + ',' + (m.deletedForEveryone ? "true" : "false") + ')">' +
       (sender ? '<div class="sender">' + escapeHtml(sender) + "</div>" : "") +
       body + '<span class="time">' + formatTime(m.createdAt) + "</span></div>";
   });
   el.innerHTML = html;
   el.scrollTop = el.scrollHeight;
   applyThemePrefs();
+  bindMsgLongPress(el);
+}
+
+function bindMsgLongPress(container) {
+  var timer = null, startX = 0, startY = 0;
+  container.querySelectorAll(".bubble[data-id]").forEach(function (bubble) {
+    if (bubble.classList.contains("call-log")) return;
+    bubble.addEventListener("touchstart", function (e) {
+      var t = e.touches[0];
+      startX = t.clientX; startY = t.clientY;
+      var id = bubble.getAttribute("data-id");
+      var mine = bubble.getAttribute("data-mine") === "1";
+      timer = setTimeout(function () {
+        showMsgMenu({ preventDefault: function () {} }, id, mine, false);
+      }, 480);
+    }, { passive: true });
+    bubble.addEventListener("touchmove", function (e) {
+      var t = e.touches[0];
+      if (Math.abs(t.clientX - startX) > 12 || Math.abs(t.clientY - startY) > 12) {
+        clearTimeout(timer);
+      }
+    }, { passive: true });
+    bubble.addEventListener("touchend", function () { clearTimeout(timer); });
+    bubble.addEventListener("touchcancel", function () { clearTimeout(timer); });
+  });
+}
+
+function callLogLabel(m) {
+  var kind = m.callType === "video" ? "Video call" : "Voice call";
+  var st = m.callStatus || "ended";
+  if (st === "missed") return "Missed " + kind.toLowerCase();
+  if (st === "rejected") return kind + " declined";
+  if (st === "cancelled") return kind + " cancelled";
+  if (st === "answered" || st === "ended") {
+    var d = m.duration || 0;
+    if (d > 0) {
+      var min = Math.floor(d / 60), sec = d % 60;
+      return kind + " · " + (min ? min + "m " : "") + sec + "s";
+    }
+    return kind;
+  }
+  return kind;
+}
+
+var _msgMenuId = null;
+function onMsgTap(e, id, mine, alreadyDeleted) {
+  // mobile long-press handled separately; short tap does nothing special
+}
+function showMsgMenu(e, id, mine, alreadyDeleted) {
+  if (e && e.preventDefault) e.preventDefault();
+  if (alreadyDeleted) return false;
+  _msgMenuId = id;
+  var menu = document.getElementById("msgActionMenu");
+  if (!menu) return false;
+  var delEveryone = document.getElementById("msgDelEveryone");
+  if (delEveryone) delEveryone.style.display = mine ? "block" : "none";
+  menu.classList.add("open");
+  return false;
+}
+function closeMsgMenu() {
+  var menu = document.getElementById("msgActionMenu");
+  if (menu) menu.classList.remove("open");
+  _msgMenuId = null;
+}
+
+async function deleteMessageForMe() {
+  var id = _msgMenuId;
+  closeMsgMenu();
+  if (!id || !me) return;
+  try {
+    await db.collection("messages").doc(id).update({
+      deletedFor: firebase.firestore.FieldValue.arrayUnion(me.uid)
+    });
+    showToast("Deleted for you");
+  } catch (e) {
+    console.error(e);
+    showToast("Could not delete");
+  }
+}
+
+async function deleteMessageForEveryone() {
+  var id = _msgMenuId;
+  closeMsgMenu();
+  if (!id || !me) return;
+  try {
+    await db.collection("messages").doc(id).update({
+      deletedForEveryone: true,
+      text: "",
+      url: "",
+      deletedAt: firebase.firestore.FieldValue.serverTimestamp(),
+      deletedBy: me.uid
+    });
+    showToast("Deleted for everyone");
+  } catch (e) {
+    console.error(e);
+    showToast("Could not delete for everyone");
+  }
 }
 
 async function sendMessage() {
@@ -2006,6 +2127,10 @@ function createPeerConnection(callId) {
   pc.onconnectionstatechange = function () {
     if (!pc) return;
     if (pc.connectionState === "connected") {
+      if (window._callLogMeta) {
+        window._callLogMeta.answered = true;
+        if (!window._callLogMeta.connectedAt) window._callLogMeta.connectedAt = Date.now();
+      }
       var peer = allUsers.find(function (u) { return u.uid === callPeerUid; }) || { name: document.getElementById("callPeerName").textContent };
       showCallOverlay(peer, currentCallVideo ? "Video call" : "Connected", "active");
       startCallTimer();
@@ -2052,6 +2177,14 @@ async function startCall(video) {
   currentCallVideo = !!video;
   callRole = "caller";
   callPeerUid = peer.uid;
+  window._callLogMeta = {
+    peerUid: peer.uid,
+    isVideo: !!video,
+    role: "caller",
+    answered: false,
+    startedAt: Date.now(),
+    connectedAt: 0
+  };
   showCallOverlay(peer, video ? "Video calling…" : "Calling…", "outgoing");
 
   try {
@@ -2126,6 +2259,14 @@ function incomingCall(callId, data) {
   currentCallVideo = data.type === "video";
   callRole = "callee";
   callPeerUid = data.from;
+  window._callLogMeta = {
+    peerUid: data.from,
+    isVideo: data.type === "video",
+    role: "callee",
+    answered: false,
+    startedAt: Date.now(),
+    connectedAt: 0
+  };
   var peer = allUsers.find(function (u) { return u.uid === data.from; }) || { uid: data.from, name: "Incoming call" };
   showCallOverlay(peer, currentCallVideo ? "Incoming video call…" : "Incoming call…", "incoming");
   window._pendingCallOffer = data.offer;
@@ -2152,6 +2293,10 @@ async function acceptCall() {
       answer: { type: answer.type, sdp: answer.sdp }
     });
     listenCallCandidates(callId, me.uid);
+    if (window._callLogMeta) {
+      window._callLogMeta.answered = true;
+      window._callLogMeta.connectedAt = Date.now();
+    }
     showCallOverlay(
       allUsers.find(function (u) { return u.uid === callPeerUid; }) || { name: "User" },
       currentCallVideo ? "Video call" : "Connected",
@@ -2174,20 +2319,73 @@ async function rejectCall() {
   if (currentCallId) {
     try { await db.collection("calls").doc(currentCallId).update({ status: "rejected" }); } catch (_) {}
   }
-  endCall(true);
+  await writeCallLog("rejected");
+  endCall(true, true); // already logged
 }
 
-async function endCall(silent) {
+async function endCall(silent, alreadyLogged) {
   var id = currentCallId;
+  var meta = window._callLogMeta;
   if (id && !silent) {
     try { await db.collection("calls").doc(id).update({ status: "ended" }); } catch (_) {}
+  }
+  if (!alreadyLogged && meta && meta.peerUid && me) {
+    var status = "cancelled";
+    if (meta.answered) status = "ended";
+    else if (meta.role === "callee") status = "missed";
+    else status = "cancelled";
+    // if remote ended while ringing for callee
+    if (silent && meta.role === "callee" && !meta.answered) status = "missed";
+    if (silent && meta.role === "caller" && !meta.answered) status = "cancelled";
+    try { await writeCallLog(status); } catch (e) { console.warn(e); }
   }
   cleanupCallMedia();
   currentCallId = null;
   callRole = null;
   callPeerUid = null;
   window._pendingCallOffer = null;
+  window._callLogMeta = null;
   hideCallOverlay();
+}
+
+async function writeCallLog(status) {
+  if (!me || !db) return;
+  var meta = window._callLogMeta;
+  if (!meta || !meta.peerUid) return;
+  var duration = 0;
+  if (meta.answered && meta.connectedAt) {
+    duration = Math.max(0, Math.round((Date.now() - meta.connectedAt) / 1000));
+  }
+  var isVideo = !!meta.isVideo;
+  var kind = isVideo ? "Video call" : "Voice call";
+  var text = kind;
+  if (status === "missed") text = "Missed " + kind.toLowerCase();
+  else if (status === "rejected") text = kind + " declined";
+  else if (status === "cancelled") text = kind + " cancelled";
+  else if (duration > 0) {
+    var min = Math.floor(duration / 60), sec = duration % 60;
+    text = kind + " · " + (min ? min + "m " : "") + sec + "s";
+  }
+
+  var peer = meta.peerUid;
+  var payload = {
+    from: me.uid,
+    to: peer,
+    type: "call",
+    callType: isVideo ? "video" : "audio",
+    callStatus: status,
+    duration: duration,
+    text: text,
+    createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+    participants: [me.uid, peer].sort()
+  };
+  await db.collection("messages").add(payload);
+
+  // Update recent chat preview
+  var key = peer;
+  recentChats[key] = { lastText: text, lastAt: Date.now() };
+  try { localStorage.setItem("et_recent", JSON.stringify(recentChats)); } catch (_) {}
+  if (typeof renderChatList === "function") renderChatList();
 }
 
 function toggleCallMute() {
@@ -2425,6 +2623,11 @@ document.addEventListener("visibilitychange", function () {
 
 /* Expose handlers for HTML onclick/onsubmit */
 window.doLogin = doLogin;
+window.deleteMessageForMe = deleteMessageForMe;
+window.deleteMessageForEveryone = deleteMessageForEveryone;
+window.showMsgMenu = showMsgMenu;
+window.closeMsgMenu = closeMsgMenu;
+window.onMsgTap = onMsgTap;
 window.doRegister = doRegister;
 window.showLogin = showLogin;
 window.showSignup = showSignup;
