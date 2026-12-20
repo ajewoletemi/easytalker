@@ -13,7 +13,9 @@ var firebaseConfig = {
   appId: "1:533433245977:web:82ffe12e9296d116a3e588"
 };
 
-var auth = null, db = null, storage = null;
+var auth = null, db = null, storage = null, messaging = null;
+/** Web Push certificate key from Firebase Console → Project settings → Cloud Messaging → Web Push certificates */
+var FCM_VAPID_KEY = localStorage.getItem("et_vapid") || window.FCM_VAPID_KEY || "";
 (function initFirebase() {
   try {
     if (typeof firebase === "undefined") {
@@ -31,15 +33,25 @@ var auth = null, db = null, storage = null;
     window.auth = auth;
     window.db = db;
     window.storage = storage;
+    try {
+      if (firebase.messaging) {
+        if (firebase.messaging.isSupported && !firebase.messaging.isSupported()) {
+          console.warn("FCM not supported in this browser");
+        } else {
+          messaging = firebase.messaging();
+          window.messaging = messaging;
+        }
+      }
+    } catch (me) { console.warn("messaging init", me); }
     window.__firebaseReady = true;
   } catch (e) {
     console.error("Firebase init error", e);
-    // recover from "already exists"
     try {
       auth = firebase.auth();
       db = firebase.firestore();
       storage = firebase.storage();
       window.auth = auth; window.db = db; window.storage = storage;
+      try { messaging = firebase.messaging(); window.messaging = messaging; } catch (_) {}
       window.__firebaseReady = true;
     } catch (e2) {
       window.__firebaseReady = false;
@@ -69,6 +81,17 @@ let statusQueue = [], statusIdx = 0, statusTimer = null;
 try { unreadMap = JSON.parse(localStorage.getItem("et_unread") || "{}"); } catch (_) {}
 try { recentChats = JSON.parse(localStorage.getItem("et_recent") || "{}"); } catch (_) {}
 try { favorites = new Set(JSON.parse(localStorage.getItem("et_favorites") || "[]")); } catch (_) {}
+var blockedUsers = new Set();
+try { blockedUsers = new Set(JSON.parse(localStorage.getItem("et_blocked") || "[]")); } catch (_) {}
+var pinnedChats = new Set();
+try { pinnedChats = new Set(JSON.parse(localStorage.getItem("et_pinned") || "[]")); } catch (_) {}
+var mutedChats = new Set();
+try { mutedChats = new Set(JSON.parse(localStorage.getItem("et_muted") || "[]")); } catch (_) {}
+var chatSearchQuery = "";
+var editingMsgId = null;
+var _lastMsgsCache = [];
+var notifEnabled = localStorage.getItem("et_push") !== "0";
+
 try { viewedStatuses = new Set(JSON.parse(localStorage.getItem("et_viewed_status") || "[]")); } catch (_) {}
 
 let appTheme = localStorage.getItem("et_theme") || "dark";
@@ -328,7 +351,9 @@ function renderSettingsPage(page) {
       '<label class="toggle-row"><span>Sound</span><input type="checkbox" id="sdNotifSound"' + (n.sound !== false ? " checked" : "") + '></label>' +
       "</div>" +
       '<button class="btn btn-primary" onclick="saveNotifPage()">Save</button>' +
-      '<button class="btn btn-primary" style="margin-top:10px;background:var(--bg-card);color:var(--text);border:1px solid var(--border)" onclick="requestBrowserNotif()">Allow browser notifications</button>';
+      '<button class="btn btn-primary" style="margin-top:10px;background:var(--bg-card);color:var(--text);border:1px solid var(--border)" onclick="requestBrowserNotif()">Allow browser notifications</button>' +
+      '<button class="btn btn-primary" style="margin-top:10px" onclick="enablePushNotifications()">Enable push notifications (FCM)</button>' +
+      '<p class="muted small" style="margin-top:10px">For background push, set your Web Push VAPID key in the browser console: <code>setFcmVapidKey("YOUR_KEY")</code></p>';
   }
 
   else if (page === "data") {
@@ -726,6 +751,10 @@ function startListeners() {
     allUsers = [];
     snap.forEach(function (d) { allUsers.push(Object.assign({ id: d.id }, d.data())); });
     me = allUsers.find(function (u) { return u.uid === (auth.currentUser && auth.currentUser.uid); }) || me;
+    if (me && me.blocked && Array.isArray(me.blocked)) {
+      blockedUsers = new Set(me.blocked);
+      try { localStorage.setItem("et_blocked", JSON.stringify(Array.from(blockedUsers))); } catch (_) {}
+    }
     renderCurrentTab();
     updateProfileUI();
     renderStatusBar();
@@ -758,6 +787,7 @@ function startListeners() {
         var key = m.groupId ? "g_" + m.groupId : (m.from === (me && me.uid) ? m.to : m.from);
         if (!key) return;
         var at = (m.createdAt && m.createdAt.toMillis) ? m.createdAt.toMillis() : Date.now();
+        try { maybeNotifyIncoming(m); } catch (_) {}
         var existing = recentChats[key];
         if (!existing || at >= (existing.lastAt || 0)) {
           recentChats[key] = {
@@ -1419,7 +1449,12 @@ function renderChatList() {
 
   try { localStorage.setItem("et_recent", JSON.stringify(recentChats)); } catch (_) {}
 
-  items.sort(function (a, b) { return (b.lastAt || 0) - (a.lastAt || 0); });
+  items.sort(function (a, b) {
+    var ap = pinnedChats.has(a.key) ? 1 : 0;
+    var bp = pinnedChats.has(b.key) ? 1 : 0;
+    if (ap !== bp) return bp - ap;
+    return (b.lastAt || 0) - (a.lastAt || 0);
+  });
 
   if (!items.length) {
     var emptyMsg = chatFilter === "groups"
@@ -1454,7 +1489,7 @@ function renderContactsList() {
   var list = document.getElementById("contactsList");
   if (!list || !me) return;
   var q = ((document.getElementById("searchInput") && document.getElementById("searchInput").value) || "").toLowerCase().trim();
-  var users = allUsers.filter(function (u) { return u.uid !== me.uid; });
+  var users = allUsers.filter(function (u) { return u.uid !== me.uid && !blockedUsers.has(u.uid); });
   if (q) users = users.filter(function (u) {
     return (u.name || "").toLowerCase().indexOf(q) >= 0 || (u.email || "").toLowerCase().indexOf(q) >= 0;
   });
@@ -1480,7 +1515,19 @@ function renderContactsList() {
 function openUserChat(uid) {
   var u = allUsers.find(function (x) { return x.uid === uid; });
   if (!u) return;
+  if (blockedUsers.has(uid)) {
+    showToast("You blocked this user. Unblock in their profile to chat.");
+    return;
+  }
+  if (u.blocked && Array.isArray(u.blocked) && me && u.blocked.indexOf(me.uid) >= 0) {
+    showToast("You can't message this user");
+    return;
+  }
   chattingWith = u; chattingGroup = null;
+  editingMsgId = null; cancelEditMessage(true);
+  chatSearchQuery = "";
+  var sb = document.getElementById("chatSearchBar");
+  if (sb) sb.classList.add("hidden");
   if (unreadMap[uid]) { unreadMap[uid].count = 0; localStorage.setItem("et_unread", JSON.stringify(unreadMap)); updateUnreadBadge(); }
   showChatUI(u.name || "User", formatLastSeen(u), u);
   listenMessages(uid, null);
@@ -1529,7 +1576,9 @@ function listenMessages(uid, gid) {
     arr.sort(function (a, b) {
       return ((a.createdAt && a.createdAt.toMillis) ? a.createdAt.toMillis() : 0) - ((b.createdAt && b.createdAt.toMillis) ? b.createdAt.toMillis() : 0);
     });
-    renderMessages(arr.slice(-80));
+    _lastMsgsCache = arr.slice(-120);
+    markMessagesRead(_lastMsgsCache);
+    renderMessages(_lastMsgsCache);
   }
 
   if (gid) {
@@ -1553,12 +1602,26 @@ function listenMessages(uid, gid) {
 function renderMessages(msgs) {
   var el = document.getElementById("msgs");
   var html = "", lastDay = "";
+  var seenCallIds = {};
   msgs.forEach(function (m) {
     // Hide messages deleted for me
     var deletedFor = m.deletedFor || [];
     if (me && deletedFor.indexOf(me.uid) >= 0) return;
     if (m.deletedForEveryone && m.type !== "call") {
       // still show placeholder for everyone-delete of normal msgs
+    }
+
+    // Dedupe call logs (old duplicates or both sides wrote)
+    if (m.type === "call") {
+      var ck = m.callId || (m.text + "|" + (m.createdAt && m.createdAt.toMillis ? Math.floor(m.createdAt.toMillis()/60000) : ""));
+      if (ck && seenCallIds[ck]) return;
+      if (ck) seenCallIds[ck] = true;
+      // Also collapse identical text within same minute without callId
+      if (!m.callId) {
+        var rough = (m.text || "") + "|" + (m.callStatus || "") + "|" + (m.createdAt && m.createdAt.toMillis ? Math.floor(m.createdAt.toMillis()/15000) : "");
+        if (seenCallIds[rough]) return;
+        seenCallIds[rough] = true;
+      }
     }
 
     var day = m.createdAt ? new Date(m.createdAt.toMillis ? m.createdAt.toMillis() : m.createdAt).toLocaleDateString() : "";
@@ -1570,25 +1633,39 @@ function renderMessages(msgs) {
     if (m.type === "call") {
       var icon = m.callType === "video" ? "📹" : "📞";
       var label = m.text || callLogLabel(m);
-      html += '<div class="bubble call-log ' + (mine ? "out" : "in") + '" data-id="' + escapeHtml(m.id) + '">' +
+      html += '<div class="bubble call-log" data-id="' + escapeHtml(m.id) + '">' +
         '<div class="call-log-body">' + icon + ' ' + escapeHtml(label) + '</div>' +
         '<span class="time">' + formatTime(m.createdAt) + "</span></div>";
       return;
+    }
+
+    // In-chat search filter
+    if (chatSearchQuery) {
+      var hay = ((m.text || "") + " " + (m.fileName || "")).toLowerCase();
+      if (hay.indexOf(chatSearchQuery) < 0 && m.type !== "call") return;
     }
 
     var body = "";
     if (m.deletedForEveryone) {
       body = '<span class="deleted-msg">🚫 This message was deleted</span>';
     } else {
-      body = escapeHtml(m.text || "");
-      if (m.type === "image" && m.url) body = '<img src="' + escapeHtml(m.url) + '" style="max-width:220px;border-radius:8px;display:block;margin-bottom:4px" alt="">' + body;
+      if (m.type === "image" && m.url) body = '<img src="' + escapeHtml(m.url) + '" style="max-width:220px;border-radius:8px;display:block;margin-bottom:4px" alt="">';
       if (m.type === "audio" && m.url) body = '<audio controls src="' + escapeHtml(m.url) + '" style="max-width:200px;height:32px"></audio>';
-      if (m.type === "file" && m.url) body = '<a href="' + escapeHtml(m.url) + '" target="_blank" rel="noopener">File: ' + escapeHtml(m.fileName || "File") + "</a>";
+      if (m.type === "file" && m.url) body = '<a href="' + escapeHtml(m.url) + '" target="_blank" rel="noopener">📎 ' + escapeHtml(m.fileName || "File") + "</a>";
+      if (!m.type || m.type === "text") body += (typeof linkifyAndPreview === "function" ? linkifyAndPreview(m.text || "") : escapeHtml(m.text || ""));
+      else if (m.text) body += escapeHtml(m.text);
+      if (m.edited) body += ' <span style="font-size:10px;opacity:.7">(edited)</span>';
     }
 
-    html += '<div class="bubble ' + (mine ? "out" : "in") + '" data-id="' + escapeHtml(m.id) + '" data-mine="' + (mine ? "1" : "0") + '" oncontextmenu="return showMsgMenu(event,\'' + escapeHtml(m.id) + '\',' + (mine ? "true" : "false") + ',' + (m.deletedForEveryone ? "true" : "false") + ')" onclick="onMsgTap(event,\'' + escapeHtml(m.id) + '\',' + (mine ? "true" : "false") + ',' + (m.deletedForEveryone ? "true" : "false") + ')">' +
+    var ticks = "";
+    if (mine && m.type !== "call" && !m.deletedForEveryone) {
+      if (m.status === "read") ticks = '<span class="ticks read">✓✓</span>';
+      else ticks = '<span class="ticks">✓</span>';
+    }
+
+    html += '<div class="bubble ' + (mine ? "out" : "in") + (chatSearchQuery ? " msg-highlight" : "") + '" data-id="' + escapeHtml(m.id) + '" data-mine="' + (mine ? "1" : "0") + '" oncontextmenu="return showMsgMenu(event,\'' + escapeHtml(m.id) + '\',' + (mine ? "true" : "false") + ',' + (m.deletedForEveryone ? "true" : "false") + ')" onclick="onMsgTap(event,\'' + escapeHtml(m.id) + '\',' + (mine ? "true" : "false") + ',' + (m.deletedForEveryone ? "true" : "false") + ')">' +
       (sender ? '<div class="sender">' + escapeHtml(sender) + "</div>" : "") +
-      body + '<span class="time">' + formatTime(m.createdAt) + "</span></div>";
+      body + '<span class="time">' + formatTime(m.createdAt) + ticks + "</span></div>";
   });
   el.innerHTML = html;
   el.scrollTop = el.scrollHeight;
@@ -1649,6 +1726,8 @@ function showMsgMenu(e, id, mine, alreadyDeleted) {
   if (!menu) return false;
   var delEveryone = document.getElementById("msgDelEveryone");
   if (delEveryone) delEveryone.style.display = mine ? "block" : "none";
+  var editBtn = document.getElementById("msgEditBtn");
+  if (editBtn) editBtn.style.display = mine ? "block" : "none";
   menu.classList.add("open");
   return false;
 }
@@ -1696,9 +1775,26 @@ async function sendMessage() {
   var input = document.getElementById("msgInput");
   var text = input.value.trim();
   if (!text || !me) return;
+  if (editingMsgId) {
+    try {
+      await db.collection("messages").doc(editingMsgId).update({
+        text: text,
+        edited: true,
+        editedAt: firebase.firestore.FieldValue.serverTimestamp()
+      });
+      cancelEditMessage(true);
+      input.value = ""; autoResize(input);
+      showToast("Message updated");
+    } catch (e) { showToast("Edit failed"); }
+    return;
+  }
+  if (chattingWith && blockedUsers.has(chattingWith.uid)) {
+    showToast("Unblock this user to send messages");
+    return;
+  }
   input.value = ""; autoResize(input);
   var payload = {
-    from: me.uid, text: text, type: "text",
+    from: me.uid, text: text, type: "text", status: "sent",
     createdAt: firebase.firestore.FieldValue.serverTimestamp(), participants: []
   };
   if (chattingGroup) {
@@ -1729,15 +1825,36 @@ async function handleFile(input) {
   var file = input.files && input.files[0];
   input.value = "";
   if (!file || !me || (!chattingWith && !chattingGroup)) return;
-  showToast("Uploading…");
+  if (chattingWith && blockedUsers.has(chattingWith.uid)) {
+    showToast("Unblock this user to send files");
+    return;
+  }
+  var isImg = file.type && file.type.indexOf("image/") === 0;
+  var uploadBlob = file;
+  var fileName = file.name || ("file_" + Date.now());
   try {
-    var path = "uploads/" + me.uid + "/" + Date.now() + "_" + file.name;
+    if (isImg && typeof compressImageFile === "function") {
+      showToast("Compressing…");
+      try {
+        uploadBlob = await compressImageFile(file, 1600, 0.72);
+        if (fileName.indexOf(".") >= 0) fileName = fileName.replace(/\.[^.]+$/, ".jpg");
+        else fileName += ".jpg";
+      } catch (_) { uploadBlob = file; }
+    }
+    showUploadProgress(0);
+    var path = "uploads/" + me.uid + "/" + Date.now() + "_" + fileName.replace(/[^\w.\-]/g, "_");
     var ref = storage.ref(path);
-    await ref.put(file);
+    var task = ref.put(uploadBlob, isImg ? { contentType: "image/jpeg" } : undefined);
+    task.on("state_changed", function (snap) {
+      if (!snap.totalBytes) return;
+      var p = Math.round((snap.bytesTransferred / snap.totalBytes) * 100);
+      showUploadProgress(p);
+    });
+    await task;
     var url = await ref.getDownloadURL();
-    var isImg = file.type.indexOf("image/") === 0;
+    hideUploadProgress();
     var payload = {
-      from: me.uid, text: "", type: isImg ? "image" : "file", url: url, fileName: file.name,
+      from: me.uid, text: "", type: isImg ? "image" : "file", url: url, fileName: fileName, status: "sent",
       createdAt: firebase.firestore.FieldValue.serverTimestamp(),
       participants: chattingGroup ? (chattingGroup.members || []) : [me.uid, chattingWith.uid].sort()
     };
@@ -1745,7 +1862,25 @@ async function handleFile(input) {
     else payload.to = chattingWith.uid;
     await db.collection("messages").add(payload);
     showToast("Sent");
-  } catch (e) { console.error(e); showToast("Upload failed"); }
+  } catch (e) {
+    console.error(e);
+    hideUploadProgress();
+    showToast("Upload failed");
+  }
+}
+
+function showUploadProgress(p) {
+  var wrap = document.getElementById("uploadProgress");
+  var bar = document.getElementById("uploadBar");
+  var pct = document.getElementById("uploadPct");
+  if (!wrap) return;
+  wrap.classList.remove("hidden");
+  if (bar) bar.style.setProperty("--p", p + "%");
+  if (pct) pct.textContent = p + "%";
+}
+function hideUploadProgress() {
+  var wrap = document.getElementById("uploadProgress");
+  if (wrap) wrap.classList.add("hidden");
 }
 
 var EMOJIS = "😀😃😄😁😆😅😂🤣😊😇🙂😉😌😍🥰😘😋😎🤩🥳😏😒😞😔😟😕🙁😣😖😫😩🥺😢😭😤😠😡🤯😳🥵🥶😱😨🤗🤔🤭🤫😶😐😑😬🙄😯😲🥱😴🤤😪😵🤐🥴🤢🤮🤧😷🤒🤕🤑🤠😈👿👹👺🤡💩👻💀👽👾🤖🎃👋🤚🖐✋🖖👌🤏✌️🤞🤟🤘🤙👈👉👆🖕👇☝️👍👎✊👊🤛🤜👏🙌👐🤲🤝🙏💪🦾".split("");
@@ -1838,7 +1973,11 @@ function openUserProfile(u) {
     '<div class="drawer-actions">' +
     '<button onclick="openUserChat(\'' + u.uid + '\');closeDrawer()">Message</button>' +
     '<button onclick="startCall(false)">Voice call</button>' +
-    '<button onclick="startCall(true)">Video call</button></div></div>';
+    '<button onclick="startCall(true)">Video call</button>' +
+    '<button onclick="togglePinChat(\'' + u.uid + '\');closeDrawer()">' + (pinnedChats.has(u.uid) ? 'Unpin chat' : 'Pin chat') + '</button>' +
+    '<button onclick="toggleMuteChat(\'' + u.uid + '\');closeDrawer()">' + (mutedChats.has(u.uid) ? 'Unmute' : 'Mute') + '</button>' +
+    '<button onclick="toggleBlockUser(\'' + u.uid + '\');closeDrawer()">' + (blockedUsers.has(u.uid) ? 'Unblock' : 'Block user') + '</button>' +
+    '<button onclick="requestAppNotifications()">Enable notifications</button></div></div>';
   document.getElementById("profileDrawer").classList.add("open");
 }
 
@@ -1854,6 +1993,8 @@ function openGroupProfile(g) {
     '<p class="sub">' + members.length + " members</p>" +
     '<div class="drawer-actions">' +
     '<button onclick="openAddMembers()">Add members</button>' +
+    '<button onclick="togglePinChat(\'g_' + g.id + '\');closeDrawer()">' + (pinnedChats.has('g_' + g.id) ? 'Unpin' : 'Pin group') + '</button>' +
+    '<button onclick="toggleMuteChat(\'g_' + g.id + '\');closeDrawer()">' + (mutedChats.has('g_' + g.id) ? 'Unmute' : 'Mute group') + '</button>' +
     '<button onclick="closeDrawer()">Close</button></div>' +
     '<div class="member-list"><h4>Members</h4>' +
     members.map(function (u) {
@@ -2183,8 +2324,10 @@ async function startCall(video) {
     role: "caller",
     answered: false,
     startedAt: Date.now(),
-    connectedAt: 0
+    connectedAt: 0,
+    callId: null
   };
+  window._callLogWritten = false;
   showCallOverlay(peer, video ? "Video calling…" : "Calling…", "outgoing");
 
   try {
@@ -2198,6 +2341,7 @@ async function startCall(video) {
 
     var callRef = db.collection("calls").doc();
     currentCallId = callRef.id;
+    if (window._callLogMeta) window._callLogMeta.callId = currentCallId;
     createPeerConnection(currentCallId);
 
     var offer = await pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: !!video });
@@ -2265,8 +2409,10 @@ function incomingCall(callId, data) {
     role: "callee",
     answered: false,
     startedAt: Date.now(),
-    connectedAt: 0
+    connectedAt: 0,
+    callId: callId
   };
+  window._callLogWritten = false;
   var peer = allUsers.find(function (u) { return u.uid === data.from; }) || { uid: data.from, name: "Incoming call" };
   showCallOverlay(peer, currentCallVideo ? "Incoming video call…" : "Incoming call…", "incoming");
   window._pendingCallOffer = data.offer;
@@ -2319,8 +2465,8 @@ async function rejectCall() {
   if (currentCallId) {
     try { await db.collection("calls").doc(currentCallId).update({ status: "rejected" }); } catch (_) {}
   }
-  await writeCallLog("rejected");
-  endCall(true, true); // already logged
+  await writeCallLogOnce("rejected");
+  endCall(true, true);
 }
 
 async function endCall(silent, alreadyLogged) {
@@ -2332,12 +2478,11 @@ async function endCall(silent, alreadyLogged) {
   if (!alreadyLogged && meta && meta.peerUid && me) {
     var status = "cancelled";
     if (meta.answered) status = "ended";
-    else if (meta.role === "callee") status = "missed";
-    else status = "cancelled";
-    // if remote ended while ringing for callee
-    if (silent && meta.role === "callee" && !meta.answered) status = "missed";
-    if (silent && meta.role === "caller" && !meta.answered) status = "cancelled";
-    try { await writeCallLog(status); } catch (e) { console.warn(e); }
+    else if (silent && meta.role === "callee" && !meta.answered) status = "missed";
+    else if (silent && meta.role === "caller" && !meta.answered) status = "cancelled";
+    else if (meta.role === "callee" && !meta.answered) status = "missed";
+    else status = meta.answered ? "ended" : "cancelled";
+    try { await writeCallLogOnce(status); } catch (e) { console.warn(e); }
   }
   cleanupCallMedia();
   currentCallId = null;
@@ -2345,13 +2490,20 @@ async function endCall(silent, alreadyLogged) {
   callPeerUid = null;
   window._pendingCallOffer = null;
   window._callLogMeta = null;
+  window._callLogWritten = false;
   hideCallOverlay();
 }
 
-async function writeCallLog(status) {
+/** Write at most ONE call log message per call (shared across both devices). */
+async function writeCallLogOnce(status) {
   if (!me || !db) return;
+  if (window._callLogWritten) return;
+  window._callLogWritten = true;
+
   var meta = window._callLogMeta;
   if (!meta || !meta.peerUid) return;
+
+  var callId = currentCallId || meta.callId || null;
   var duration = 0;
   if (meta.answered && meta.connectedAt) {
     duration = Math.max(0, Math.round((Date.now() - meta.connectedAt) / 1000));
@@ -2365,25 +2517,59 @@ async function writeCallLog(status) {
   else if (duration > 0) {
     var min = Math.floor(duration / 60), sec = duration % 60;
     text = kind + " · " + (min ? min + "m " : "") + sec + "s";
+  } else if (status === "ended") {
+    text = kind;
   }
 
   var peer = meta.peerUid;
+  var fromUid = me.uid;
+  // Prefer system-style: from = caller for consistency
+  if (meta.role === "callee") {
+    // keep from as me so bubble attribution is fine; type call is centered in UI
+  }
+
+  // Atomic claim on calls/{id}.chatLogWritten so only one device posts
+  if (callId) {
+    try {
+      var claimed = await db.runTransaction(async function (tx) {
+        var ref = db.collection("calls").doc(callId);
+        var snap = await tx.get(ref);
+        if (!snap.exists) return false;
+        var d = snap.data() || {};
+        if (d.chatLogWritten) return false;
+        tx.update(ref, {
+          chatLogWritten: true,
+          chatLogStatus: status,
+          chatLogDuration: duration,
+          chatLogText: text
+        });
+        return true;
+      });
+      if (!claimed) {
+        // Other device already wrote the chat log
+        return;
+      }
+    } catch (e) {
+      console.warn("call log claim", e);
+      // fall through once — still guard with local flag
+    }
+  }
+
   var payload = {
-    from: me.uid,
+    from: fromUid,
     to: peer,
     type: "call",
     callType: isVideo ? "video" : "audio",
     callStatus: status,
     duration: duration,
     text: text,
+    callId: callId || "",
     createdAt: firebase.firestore.FieldValue.serverTimestamp(),
     participants: [me.uid, peer].sort()
   };
   await db.collection("messages").add(payload);
 
-  // Update recent chat preview
-  var key = peer;
-  recentChats[key] = { lastText: text, lastAt: Date.now() };
+  recentChats[peer] = { lastText: text, lastAt: Date.now() };
   try { localStorage.setItem("et_recent", JSON.stringify(recentChats)); } catch (_) {}
   if (typeof renderChatList === "function") renderChatList();
 }
@@ -2588,6 +2774,10 @@ if (auth) auth.onAuthStateChanged(async function (user) {
     startListeners();
     startPresenceHeartbeat();
     listenIncomingCalls();
+    // FCM: if permission already granted, refresh token
+    if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+      registerFcmToken().catch(function (e) { console.warn(e); });
+    }
     updateProfileUI();
     switchTab("chats");
     if (!localStorage.getItem("et_session_start")) {
@@ -2622,7 +2812,265 @@ document.addEventListener("visibilitychange", function () {
 
 
 /* Expose handlers for HTML onclick/onsubmit */
+
+function startEditMessage() {
+  var id = _msgMenuId;
+  closeMsgMenu();
+  if (!id) return;
+  var m = (_lastMsgsCache || []).find(function (x) { return x.id === id; });
+  if (!m || m.deletedForEveryone || m.type === "call") { showToast("Can't edit this message"); return; }
+  if (m.type && m.type !== "text") { showToast("Only text messages can be edited"); return; }
+  editingMsgId = id;
+  var input = document.getElementById("msgInput");
+  if (input) { input.value = m.text || ""; autoResize(input); input.focus(); }
+  var bar = document.getElementById("editBar");
+  if (bar) bar.classList.remove("hidden");
+}
+function cancelEditMessage(silent) {
+  editingMsgId = null;
+  var bar = document.getElementById("editBar");
+  if (bar) bar.classList.add("hidden");
+  if (!silent) {
+    var input = document.getElementById("msgInput");
+    if (input) { input.value = ""; autoResize(input); }
+  }
+}
+function toggleChatSearch() {
+  var bar = document.getElementById("chatSearchBar");
+  if (!bar) return;
+  bar.classList.toggle("hidden");
+  if (bar.classList.contains("hidden")) {
+    chatSearchQuery = "";
+    var inp = document.getElementById("chatSearchInput");
+    if (inp) inp.value = "";
+    renderMessages(_lastMsgsCache || []);
+  } else {
+    var inp2 = document.getElementById("chatSearchInput");
+    if (inp2) inp2.focus();
+  }
+}
+function onChatSearch() {
+  var inp = document.getElementById("chatSearchInput");
+  chatSearchQuery = (inp && inp.value || "").trim().toLowerCase();
+  renderMessages(_lastMsgsCache || []);
+}
+function markMessagesRead(msgs) {
+  if (!me || !db || !msgs) return;
+  msgs.forEach(function (m) {
+    if (!m.id || m.from === me.uid) return;
+    if (m.status === "read" || m.type === "call") return;
+    var ok = false;
+    if (chattingWith && !m.groupId && (m.from === chattingWith.uid || m.to === chattingWith.uid)) ok = true;
+    if (chattingGroup && m.groupId === chattingGroup.id) ok = true;
+    if (!ok) return;
+    db.collection("messages").doc(m.id).update({ status: "read", readAt: firebase.firestore.FieldValue.serverTimestamp() }).catch(function () {});
+  });
+}
+function extractUrls(text) {
+  if (!text) return [];
+  return text.match(/https?:\/\/[^\s<]+/gi) || [];
+}
+function linkifyAndPreview(text) {
+  var safe = escapeHtml(text || "");
+  var urls = extractUrls(text || "");
+  urls.forEach(function (u) {
+    var eu = escapeHtml(u);
+    safe = safe.split(eu).join('<a href="' + eu + '" target="_blank" rel="noopener" style="color:#53bdeb;text-decoration:underline">' + eu + "</a>");
+  });
+  return safe + urls.slice(0, 2).map(function (u) {
+    var host = "";
+    try { host = new URL(u).hostname; } catch (_) { host = u; }
+    return '<a class="link-preview" href="' + escapeHtml(u) + '" target="_blank" rel="noopener"><div class="lp-host">' + escapeHtml(host) + '</div><div class="lp-url">' + escapeHtml(u.length > 80 ? u.slice(0, 77) + "…" : u) + "</div></a>";
+  }).join("");
+}
+function maybeNotifyIncoming(m) {
+  if (!notifEnabled || !me || !m || m.from === me.uid) return;
+  if (document.visibilityState === "visible") {
+    if (chattingWith && m.from === chattingWith.uid && !m.groupId) return;
+    if (chattingGroup && m.groupId === chattingGroup.id) return;
+  }
+  var key = m.groupId ? ("g_" + m.groupId) : m.from;
+  if (mutedChats.has(key) || blockedUsers.has(m.from)) return;
+  if (!("Notification" in window) || Notification.permission !== "granted") return;
+  var who = (allUsers.find(function (u) { return u.uid === m.from; }) || {}).name || "Someone";
+  var body = m.type === "image" ? "📷 Photo" : m.type === "audio" ? "🎤 Voice" : m.type === "call" ? (m.text || "Call") : (m.text || "New message");
+  try {
+    var n = new Notification(who, { body: String(body).slice(0, 120), tag: "et-" + (m.id || key) });
+    setTimeout(function () { try { n.close(); } catch (_) {} }, 5000);
+  } catch (_) {}
+}
+function requestAppNotifications() {
+  enablePushNotifications();
+}
+
+async function enablePushNotifications() {
+  if (!("Notification" in window)) {
+    showToast("Notifications not supported on this browser");
+    return;
+  }
+  if (!window.isSecureContext) {
+    showToast("Push needs HTTPS");
+    return;
+  }
+  try {
+    var perm = await Notification.requestPermission();
+    notifEnabled = perm === "granted";
+    localStorage.setItem("et_push", notifEnabled ? "1" : "0");
+    if (!notifEnabled) {
+      showToast("Notifications denied");
+      return;
+    }
+    var token = await registerFcmToken();
+    if (token) showToast("Push notifications enabled");
+    else showToast("Permission OK — add VAPID key for full push (see README)");
+  } catch (e) {
+    console.error(e);
+    showToast("Could not enable notifications");
+  }
+}
+
+async function registerFcmToken() {
+  if (!me) return null;
+  var msg = messaging || window.messaging;
+  if (!msg) {
+    try { msg = firebase.messaging(); messaging = msg; window.messaging = msg; } catch (e) {
+      console.warn(e);
+      return null;
+    }
+  }
+  // Register service worker
+  var reg = null;
+  try {
+    reg = await navigator.serviceWorker.register("/firebase-messaging-sw.js");
+    await navigator.serviceWorker.ready;
+  } catch (e) {
+    console.warn("SW register failed, trying relative", e);
+    try {
+      reg = await navigator.serviceWorker.register("firebase-messaging-sw.js");
+      await navigator.serviceWorker.ready;
+    } catch (e2) {
+      console.error("SW failed", e2);
+      showToast("Service worker failed — host firebase-messaging-sw.js at site root");
+      return null;
+    }
+  }
+
+  var vapid = FCM_VAPID_KEY || window.FCM_VAPID_KEY || localStorage.getItem("et_vapid") || "";
+  if (!vapid) {
+    console.warn("Missing FCM VAPID key");
+    // Still allow foreground/local notifications
+    setupForegroundFcm(msg);
+    return null;
+  }
+
+  try {
+    var token = await msg.getToken({
+      vapidKey: vapid,
+      serviceWorkerRegistration: reg
+    });
+    if (!token) return null;
+    await saveFcmToken(token);
+    setupForegroundFcm(msg);
+    // refresh token on change
+    try {
+      msg.onTokenRefresh(async function () {
+        try {
+          var t2 = await msg.getToken({ vapidKey: vapid, serviceWorkerRegistration: reg });
+          if (t2) await saveFcmToken(t2);
+        } catch (_) {}
+      });
+    } catch (_) {}
+    return token;
+  } catch (e) {
+    console.error("getToken", e);
+    showToast("FCM token failed — check VAPID key");
+    return null;
+  }
+}
+
+async function saveFcmToken(token) {
+  if (!me || !db || !token) return;
+  try {
+    await db.collection("users").doc(me.uid).set({
+      fcmTokens: firebase.firestore.FieldValue.arrayUnion(token),
+      fcmTokenUpdatedAt: firebase.firestore.FieldValue.serverTimestamp()
+    }, { merge: true });
+    localStorage.setItem("et_fcm_token", token);
+  } catch (e) {
+    console.error("save token", e);
+  }
+}
+
+function setupForegroundFcm(msg) {
+  if (!msg || msg.__etForeground) return;
+  msg.__etForeground = true;
+  try {
+    msg.onMessage(function (payload) {
+      var n = (payload && payload.notification) || {};
+      var d = (payload && payload.data) || {};
+      var title = n.title || d.title || "Easy Talkers";
+      var body = n.body || d.body || "New message";
+      // If user is already viewing that chat, skip banner
+      if (d.chatUid && chattingWith && chattingWith.uid === d.chatUid) return;
+      if (d.groupId && chattingGroup && chattingGroup.id === d.groupId) return;
+      if ("Notification" in window && Notification.permission === "granted") {
+        try {
+          var note = new Notification(title, { body: body, tag: d.tag || "et-fg" });
+          setTimeout(function () { try { note.close(); } catch (_) {} }, 5000);
+        } catch (_) {
+          showToast(title + ": " + body);
+        }
+      } else {
+        showToast(title + ": " + body);
+      }
+    });
+  } catch (e) { console.warn(e); }
+}
+
+function setFcmVapidKey(key) {
+  if (!key) return;
+  FCM_VAPID_KEY = key.trim();
+  localStorage.setItem("et_vapid", FCM_VAPID_KEY);
+  window.FCM_VAPID_KEY = FCM_VAPID_KEY;
+  showToast("VAPID key saved");
+  enablePushNotifications();
+}
+
+async function toggleBlockUser(uid) {
+  if (!me || !uid) return;
+  var was = blockedUsers.has(uid);
+  if (was) blockedUsers.delete(uid); else blockedUsers.add(uid);
+  try { localStorage.setItem("et_blocked", JSON.stringify(Array.from(blockedUsers))); } catch (_) {}
+  try { await db.collection("users").doc(me.uid).set({ blocked: Array.from(blockedUsers) }, { merge: true }); } catch (e) { console.error(e); }
+  showToast(was ? "User unblocked" : "User blocked");
+  if (!was && chattingWith && chattingWith.uid === uid) closeChat();
+  renderCurrentTab();
+}
+function togglePinChat(key) {
+  if (pinnedChats.has(key)) pinnedChats.delete(key); else pinnedChats.add(key);
+  try { localStorage.setItem("et_pinned", JSON.stringify(Array.from(pinnedChats))); } catch (_) {}
+  showToast(pinnedChats.has(key) ? "Chat pinned" : "Chat unpinned");
+  renderChatList();
+}
+function toggleMuteChat(key) {
+  if (mutedChats.has(key)) mutedChats.delete(key); else mutedChats.add(key);
+  try { localStorage.setItem("et_muted", JSON.stringify(Array.from(mutedChats))); } catch (_) {}
+  showToast(mutedChats.has(key) ? "Chat muted" : "Chat unmuted");
+  renderChatList();
+}
+
 window.doLogin = doLogin;
+window.startEditMessage = startEditMessage;
+window.cancelEditMessage = cancelEditMessage;
+window.toggleChatSearch = toggleChatSearch;
+window.onChatSearch = onChatSearch;
+window.toggleBlockUser = toggleBlockUser;
+window.togglePinChat = togglePinChat;
+window.toggleMuteChat = toggleMuteChat;
+window.requestAppNotifications = requestAppNotifications;
+window.enablePushNotifications = enablePushNotifications;
+window.registerFcmToken = registerFcmToken;
+window.setFcmVapidKey = setFcmVapidKey;
 window.deleteMessageForMe = deleteMessageForMe;
 window.deleteMessageForEveryone = deleteMessageForEveryone;
 window.showMsgMenu = showMsgMenu;
