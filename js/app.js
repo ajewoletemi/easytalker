@@ -3,7 +3,8 @@
    Status bar · Dark/Light · Wallpaper · Theme colours
    ============================================================ */
 
-const firebaseConfig = {
+/* Firebase — safe init (works if index.html already inited OR not) */
+var firebaseConfig = {
   apiKey: "AIzaSyAChqhvE2euGLd7ByhAo_nGFZdItIkKZqM",
   authDomain: "easy-talkers.firebaseapp.com",
   projectId: "easy-talkers",
@@ -12,16 +13,39 @@ const firebaseConfig = {
   appId: "1:533433245977:web:82ffe12e9296d116a3e588"
 };
 
-let auth = null, db = null, storage = null;
-try {
-  firebase.initializeApp(firebaseConfig);
-  auth = firebase.auth();
-  db = firebase.firestore();
-  storage = firebase.storage();
-  db.enablePersistence({ synchronizeTabs: true }).catch(() => {});
-} catch (e) {
-  console.error("Firebase init error", e);
-}
+var auth = null, db = null, storage = null;
+(function initFirebase() {
+  try {
+    if (typeof firebase === "undefined") {
+      console.error("Firebase SDK not loaded");
+      return;
+    }
+    if (!firebase.apps || !firebase.apps.length) {
+      firebase.initializeApp(firebaseConfig);
+    }
+    auth = firebase.auth();
+    db = firebase.firestore();
+    storage = firebase.storage();
+    try { db.enablePersistence({ synchronizeTabs: true }).catch(function () {}); } catch (_) {}
+    // expose globally for inline handlers / debugging
+    window.auth = auth;
+    window.db = db;
+    window.storage = storage;
+    window.__firebaseReady = true;
+  } catch (e) {
+    console.error("Firebase init error", e);
+    // recover from "already exists"
+    try {
+      auth = firebase.auth();
+      db = firebase.firestore();
+      storage = firebase.storage();
+      window.auth = auth; window.db = db; window.storage = storage;
+      window.__firebaseReady = true;
+    } catch (e2) {
+      window.__firebaseReady = false;
+    }
+  }
+})();
 
 /* ---------- State ---------- */
 let me = null;
@@ -582,8 +606,10 @@ async function doLogin() {
   var email = (emailEl && emailEl.value || "").trim();
   var pass = (passEl && passEl.value) || "";
   if (msg) msg.textContent = "";
-  if (!auth) {
-    if (msg) msg.textContent = "Firebase Auth not loaded. Check js/app.js and internet.";
+  // Prefer module var, fall back to window.auth from index.html
+  var a = auth || window.auth || null;
+  if (!a) {
+    if (msg) msg.textContent = "Firebase Auth not loaded. Hard-refresh or check console.";
     return;
   }
   if (!email || !pass) {
@@ -592,7 +618,7 @@ async function doLogin() {
   }
   if (btn) { btn.disabled = true; btn.textContent = "Signing in…"; }
   try {
-    await auth.signInWithEmailAndPassword(email, pass);
+    await a.signInWithEmailAndPassword(email, pass);
     if (msg) msg.textContent = "Success…";
   } catch (e) {
     console.error("login", e);
@@ -609,15 +635,16 @@ async function doRegister() {
   var msg = document.getElementById("signupMsg");
   var btn = document.getElementById("signupBtn");
   if (msg) msg.textContent = "";
-  if (!auth) {
-    if (msg) msg.textContent = "Firebase Auth not loaded. Check js/app.js and internet.";
+  var a = auth || window.auth || null;
+  if (!a) {
+    if (msg) msg.textContent = "Firebase Auth not loaded. Hard-refresh or check console.";
     return;
   }
   if (!name || !email || !pass) { if (msg) msg.textContent = "All fields required"; return; }
   if (pass.length < 6) { if (msg) msg.textContent = "Password must be at least 6 characters"; return; }
   if (btn) { btn.disabled = true; btn.textContent = "Creating…"; }
   try {
-    var cred = await auth.createUserWithEmailAndPassword(email, pass);
+    var cred = await a.createUserWithEmailAndPassword(email, pass);
     await cred.user.updateProfile({ displayName: name });
     if (db) {
       await db.collection("users").doc(cred.user.uid).set({
@@ -2353,7 +2380,7 @@ function saveLanguage() {
 }
 
 /* ---------- Auth state ---------- */
-auth.onAuthStateChanged(async function (user) {
+if (auth) auth.onAuthStateChanged(async function (user) {
   applyThemePrefs();
   if (user) {
     await upsertUser(user);
@@ -2394,6 +2421,26 @@ document.addEventListener("visibilitychange", function () {
   var extra = ["privacySettingsModal", "dataSettingsModal", "foldersSettingsModal", "devicesSettingsModal", "powerSettingsModal", "languageSettingsModal", "textStatusModal"];
   // handled via existing popstate which loops known modals — extend by patching close on open check in lock
 })();
+
+
+/* Expose handlers for HTML onclick/onsubmit */
+window.doLogin = doLogin;
+window.doRegister = doRegister;
+window.showLogin = showLogin;
+window.showSignup = showSignup;
+window.logout = logout;
+window.openSideMenu = openSideMenu;
+window.closeSideMenu = closeSideMenu;
+window.openNewChat = openNewChat;
+window.openCreateGroup = openCreateGroup;
+window.startCall = startCall;
+window.endCall = endCall;
+window.acceptCall = acceptCall;
+window.rejectCall = rejectCall;
+window.switchTab = switchTab;
+window.setChatFilter = setChatFilter;
+window.openSettingsPage = openSettingsPage;
+window.closeSettingsPage = closeSettingsPage;
 
 applyThemePrefs();
 
