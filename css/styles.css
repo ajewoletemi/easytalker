@@ -1883,3 +1883,69 @@ select.field {
 .call-btn.muted {
   background: rgba(255,255,255,.35);
 }
+
+
+/* Message delete menu */
+.msg-action-menu {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  background: rgba(0,0,0,.45);
+  display: none;
+  align-items: flex-end;
+  justify-content: center;
+}
+.msg-action-menu.open { display: flex; }
+.msg-action-sheet {
+  width: 100%;
+  max-width: 420px;
+  background: var(--bg-elevated, #1f2c34);
+  border-radius: 16px 16px 0 0;
+  padding: 8px 0 max(12px, env(safe-area-inset-bottom));
+}
+.msg-action-sheet button {
+  display: block;
+  width: 100%;
+  padding: 14px 20px;
+  border: none;
+  background: transparent;
+  color: var(--text, #e9edef);
+  font-size: 15px;
+  text-align: left;
+  cursor: pointer;
+}
+.msg-action-sheet button:active { background: var(--bg-hover, #2a3942); }
+.msg-action-sheet button.cancel {
+  text-align: center;
+  color: var(--text-secondary, #8696a0);
+  border-top: 1px solid var(--border, #2a3942);
+  margin-top: 4px;
+}
+.deleted-msg {
+  font-style: italic;
+  opacity: .75;
+  font-size: 13px;
+}
+.bubble.call-log {
+  background: transparent !important;
+  box-shadow: none !important;
+  align-self: center;
+  max-width: 90%;
+  text-align: center;
+  color: var(--text-secondary, #8696a0);
+  font-size: 12px;
+  padding: 6px 12px;
+}
+.bubble.call-log .call-log-body {
+  background: var(--bg-input, #2a3942);
+  border-radius: 10px;
+  padding: 6px 12px;
+  display: inline-block;
+}
+.bubble.call-log .time {
+  display: block;
+  text-align: center;
+  margin-top: 2px;
+  float: none;
+}
+.bubble[data-id] { cursor: pointer; }
