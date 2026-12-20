@@ -761,6 +761,105 @@
 
   <div id="toast" class="toast"></div>
 
+  <!-- Standalone login (works even if app.js has errors) -->
+  <script>
+  (function () {
+    function msg(id, text) {
+      var el = document.getElementById(id);
+      if (el) el.textContent = text || "";
+    }
+    function getAuth() {
+      try {
+        if (window.auth) return window.auth;
+        if (typeof firebase !== "undefined") {
+          if (!firebase.apps.length && window.firebaseConfig) {
+            firebase.initializeApp(window.firebaseConfig);
+          }
+          window.auth = firebase.auth();
+          window.db = firebase.firestore();
+          window.storage = firebase.storage();
+          return window.auth;
+        }
+      } catch (e) { console.error(e); }
+      return null;
+    }
+    window.doLogin = window.doLogin || async function doLogin() {
+      var email = (document.getElementById("loginEmail") || {}).value || "";
+      var pass = (document.getElementById("loginPass") || {}).value || "";
+      email = email.trim();
+      msg("loginMsg", "");
+      var a = getAuth();
+      if (!a) { msg("loginMsg", "Firebase not ready — check connection"); return; }
+      if (!email || !pass) { msg("loginMsg", "Enter email and password"); return; }
+      var btn = document.getElementById("loginBtn");
+      if (btn) { btn.disabled = true; btn.textContent = "Signing in…"; }
+      try {
+        await a.signInWithEmailAndPassword(email, pass);
+        msg("loginMsg", "Success…");
+      } catch (e) {
+        console.error(e);
+        var t = (e && e.message) ? e.message.replace("Firebase: ", "").replace(/\\(auth\\/.*\\)/, "") : "Login failed";
+        if (e && e.code === "auth/invalid-credential") t = "Wrong email or password";
+        if (e && e.code === "auth/user-not-found") t = "No account with this email";
+        if (e && e.code === "auth/wrong-password") t = "Wrong password";
+        if (e && e.code === "auth/operation-not-allowed") t = "Enable Email/Password in Firebase Console";
+        msg("loginMsg", t);
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = "Login"; }
+      }
+    };
+    window.doRegister = window.doRegister || async function doRegister() {
+      var name = ((document.getElementById("signupName") || {}).value || "").trim();
+      var email = ((document.getElementById("signupEmail") || {}).value || "").trim();
+      var pass = (document.getElementById("signupPass") || {}).value || "";
+      msg("signupMsg", "");
+      var a = getAuth();
+      if (!a) { msg("signupMsg", "Firebase not ready — check connection"); return; }
+      if (!name || !email || !pass) { msg("signupMsg", "All fields required"); return; }
+      if (pass.length < 6) { msg("signupMsg", "Password must be at least 6 characters"); return; }
+      var btn = document.getElementById("signupBtn");
+      if (btn) { btn.disabled = true; btn.textContent = "Creating…"; }
+      try {
+        var cred = await a.createUserWithEmailAndPassword(email, pass);
+        await cred.user.updateProfile({ displayName: name });
+        try {
+          var d = window.db || firebase.firestore();
+          await d.collection("users").doc(cred.user.uid).set({
+            uid: cred.user.uid, name: name, email: email, photoURL: "",
+            about: "Hey there! I am using Easy Talkers", username: "",
+            createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+            lastSeen: firebase.firestore.FieldValue.serverTimestamp(), online: true
+          }, { merge: true });
+        } catch (pe) { console.warn("profile write", pe); }
+        msg("signupMsg", "Account created…");
+      } catch (e) {
+        console.error(e);
+        var t = (e && e.message) ? e.message.replace("Firebase: ", "").replace(/\\(auth\\/.*\\)/, "") : "Sign up failed";
+        if (e && e.code === "auth/email-already-in-use") t = "Email already registered";
+        if (e && e.code === "auth/operation-not-allowed") t = "Enable Email/Password in Firebase Console";
+        msg("signupMsg", t);
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = "Create Account"; }
+      }
+    };
+    window.showSignup = window.showSignup || function () {
+      var l = document.getElementById("loginForm");
+      var s = document.getElementById("signupForm");
+      if (l) l.classList.add("hidden");
+      if (s) s.classList.remove("hidden");
+      var t = document.getElementById("authTitle"); if (t) t.textContent = "Create Account";
+      var u = document.getElementById("authSub"); if (u) u.textContent = "Join Easy Talkers";
+    };
+    window.showLogin = window.showLogin || function () {
+      var l = document.getElementById("loginForm");
+      var s = document.getElementById("signupForm");
+      if (l) l.classList.remove("hidden");
+      if (s) s.classList.add("hidden");
+      var t = document.getElementById("authTitle"); if (t) t.textContent = "Welcome Back";
+      var u = document.getElementById("authSub"); if (u) u.textContent = "Sign in to start chatting";
+    };
+  })();
+  </script>
   <script src="js/app.js"></script>
 </body>
 </html>
