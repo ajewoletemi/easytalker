@@ -13,6 +13,7 @@
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-storage-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-messaging-compat.js"></script>
   <script>
     // Optional early init — app.js will reuse this safely (no const, no double-crash)
     window.__firebaseReady = false;
@@ -267,12 +268,21 @@
               <strong id="chatName">User</strong>
               <span id="chatSub">tap for info</span>
             </div>
+            <button class="icon-btn" onclick="toggleChatSearch()" title="Search">🔍</button>
             <button class="icon-btn" onclick="startCall(false)" title="Voice call">📞</button>
             <button class="icon-btn" onclick="startCall(true)" title="Video call">📹</button>
             <button class="icon-btn" onclick="openChatProfile()" title="More">⋮</button>
           </header>
-
+          <div id="chatSearchBar" class="chat-search-bar hidden">
+            <input type="search" id="chatSearchInput" placeholder="Search in conversation…" oninput="onChatSearch()">
+            <button type="button" class="icon-btn" onclick="toggleChatSearch()">✕</button>
+          </div>
+          <div id="uploadProgress" class="upload-progress hidden"><div class="upload-bar" id="uploadBar"></div><span id="uploadPct">0%</span></div>
           <div id="msgs" class="msgs"></div>
+          <div id="editBar" class="edit-bar hidden">
+            <span>Editing message</span>
+            <button type="button" class="link" onclick="cancelEditMessage()">Cancel</button>
+          </div>
 
           <div id="attachMenu" class="attach-menu hidden">
             <button onclick="pickAttachment('gallery')"><span class="a-icon purple">🖼</span> Gallery</button>
@@ -763,6 +773,7 @@
   <!-- Message actions -->
   <div id="msgActionMenu" class="msg-action-menu">
     <div class="msg-action-sheet">
+      <button type="button" id="msgEditBtn" onclick="startEditMessage()">Edit</button>
       <button type="button" onclick="deleteMessageForMe()">Delete for me</button>
       <button type="button" id="msgDelEveryone" onclick="deleteMessageForEveryone()">Delete for everyone</button>
       <button type="button" class="cancel" onclick="closeMsgMenu()">Cancel</button>
