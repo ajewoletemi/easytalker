@@ -343,17 +343,22 @@ function renderSettingsPage(page) {
   else if (page === "notifications") {
     var n = {};
     try { n = JSON.parse(localStorage.getItem("et_notif") || "{}"); } catch (_) {}
+    var vapidSaved = (localStorage.getItem("et_vapid") || FCM_VAPID_KEY || "").trim();
     html =
-      '<p class="page-desc">Choose how Easy Talkers notifies you about new messages.</p>' +
+      '<p class="page-desc">Turn on alerts for new messages on this phone.</p>' +
       '<div class="card-block">' +
       '<label class="toggle-row"><span>Message alerts</span><input type="checkbox" id="sdNotifMsg"' + (n.messages !== false ? " checked" : "") + '></label>' +
       '<label class="toggle-row"><span>Show badge count</span><input type="checkbox" id="sdNotifBadge"' + (n.badge !== false ? " checked" : "") + '></label>' +
       '<label class="toggle-row"><span>Sound</span><input type="checkbox" id="sdNotifSound"' + (n.sound !== false ? " checked" : "") + '></label>' +
       "</div>" +
-      '<button class="btn btn-primary" onclick="saveNotifPage()">Save</button>' +
-      '<button class="btn btn-primary" style="margin-top:10px;background:var(--bg-card);color:var(--text);border:1px solid var(--border)" onclick="requestBrowserNotif()">Allow browser notifications</button>' +
-      '<button class="btn btn-primary" style="margin-top:10px" onclick="enablePushNotifications()">Enable push notifications (FCM)</button>' +
-      '<p class="muted small" style="margin-top:10px">For background push, set your Web Push VAPID key in the browser console: <code>setFcmVapidKey("YOUR_KEY")</code></p>';
+      '<button class="btn btn-primary" onclick="saveNotifPage()">Save preferences</button>' +
+      '<div class="setting-block" style="margin-top:20px">' +
+      '<h4 class="block-title">Push key (from Firebase)</h4>' +
+      '<p class="muted small">Paste the <strong>Key pair</strong> from Firebase → Project settings → Cloud Messaging → Web Push certificates.</p>' +
+      '<textarea class="field" id="sdVapidKey" rows="3" placeholder="Paste your Web Push key pair here" style="min-height:72px;resize:vertical">' + escapeHtml(vapidSaved) + '</textarea>' +
+      '</div>' +
+      '<button class="btn btn-primary" style="margin-top:12px" onclick="saveVapidAndEnablePush()">Enable notifications</button>' +
+      '<p class="muted small" style="margin-top:12px" id="pushStatusHint">Tap Enable, then choose <strong>Allow</strong> when your browser asks.</p>';
   }
 
   else if (page === "data") {
@@ -2903,6 +2908,33 @@ function requestAppNotifications() {
   enablePushNotifications();
 }
 
+function saveVapidAndEnablePush() {
+  var el = document.getElementById("sdVapidKey");
+  var key = (el && el.value || "").trim();
+  if (!key) {
+    showToast("Paste your Firebase Web Push key first");
+    return;
+  }
+  // strip accidental quotes/spaces
+  key = key.replace(/^["']|["']$/g, "").trim();
+  FCM_VAPID_KEY = key;
+  localStorage.setItem("et_vapid", key);
+  window.FCM_VAPID_KEY = key;
+  var hint = document.getElementById("pushStatusHint");
+  if (hint) hint.textContent = "Saving key… requesting permission…";
+  enablePushNotifications().then(function () {
+    if (hint) {
+      var t = localStorage.getItem("et_fcm_token");
+      hint.textContent = t
+        ? "Notifications are on for this device."
+        : "Permission may be blocked, or the key is wrong. Check the key and try again.";
+    }
+  }).catch(function () {
+    if (hint) hint.textContent = "Could not enable. Check the key and try again.";
+  });
+}
+
+
 async function enablePushNotifications() {
   if (!("Notification" in window)) {
     showToast("Notifications not supported on this browser");
@@ -3071,6 +3103,7 @@ window.requestAppNotifications = requestAppNotifications;
 window.enablePushNotifications = enablePushNotifications;
 window.registerFcmToken = registerFcmToken;
 window.setFcmVapidKey = setFcmVapidKey;
+window.saveVapidAndEnablePush = saveVapidAndEnablePush;
 window.deleteMessageForMe = deleteMessageForMe;
 window.deleteMessageForEveryone = deleteMessageForEveryone;
 window.showMsgMenu = showMsgMenu;
