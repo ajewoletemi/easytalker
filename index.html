@@ -98,11 +98,44 @@
         <div class="views-container">
           <!-- CHATS -->
           <section id="viewChats" class="view active">
-            <!-- Status / Stories bar -->
+            <!-- Hero: Live Stage -->
+            <div class="home-hero" id="homeHero">
+              <div class="stage-card">
+                <div class="stage-top">
+                  <span class="stage-live-dot"></span>
+                  <span class="stage-label">Live Stage</span>
+                </div>
+                <h3 class="stage-title" id="stageTitle">Easy Talkers Stage</h3>
+                <p class="stage-sub" id="stageSub">Join the conversation · voice room</p>
+                <button type="button" class="btn btn-primary stage-join-btn" onclick="joinStage()">Join Stage</button>
+                <div class="stage-listeners" id="stageListeners">
+                  <!-- overlapping avatars + count filled by JS -->
+                </div>
+              </div>
+            </div>
+
+            <!-- Status section -->
+            <div class="home-section-head">
+              <h3 class="home-section-title">Status</h3>
+              <button type="button" class="link-all" onclick="openAllStatuses()">See all</button>
+            </div>
             <div class="status-bar" id="statusBar">
               <div class="status-scroll" id="statusScroll">
                 <!-- filled by JS: My Status + others -->
               </div>
+            </div>
+
+            <!-- Chat Rooms section -->
+            <div class="home-section-head">
+              <h3 class="home-section-title">Chat Rooms</h3>
+              <button type="button" class="link-all" onclick="openAllChatRooms()">View all</button>
+            </div>
+            <div class="chat-rooms-row" id="chatRoomsRow">
+              <!-- filled by JS from groups -->
+            </div>
+
+            <div class="home-section-head">
+              <h3 class="home-section-title">Chats</h3>
             </div>
             <div class="chat-list" id="chatList"></div>
           </section>
