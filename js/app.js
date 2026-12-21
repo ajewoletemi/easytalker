@@ -15,7 +15,7 @@ var firebaseConfig = {
 
 var auth = null, db = null, storage = null, messaging = null;
 /** Web Push certificate key from Firebase Console → Project settings → Cloud Messaging → Web Push certificates */
-var FCM_VAPID_KEY = localStorage.getItem("et_vapid") || window.FCM_VAPID_KEY || "BKXiGOxpek8LfVKikwRabS9y8QC0TCOJC2D6O42nZ-A9BXoDZcqaR4bF2Ml-PGtL_Kb7x11lneFT-9PU56e7wX8";
+var FCM_VAPID_KEY = localStorage.getItem("et_vapid") || window.FCM_VAPID_KEY || "";
 (function initFirebase() {
   try {
     if (typeof firebase === "undefined") {
@@ -817,98 +817,6 @@ function startListeners() {
 }
 
 /* ---------- Status bar ---------- */
-
-/* ---------- Home hero: Stage + Chat Rooms ---------- */
-function renderStageListeners() {
-  var el = document.getElementById("stageListeners");
-  if (!el) return;
-  var online = (allUsers || []).filter(function (u) {
-    return me && u.uid !== me.uid && u.online;
-  }).slice(0, 5);
-  if (!online.length) {
-    online = (allUsers || []).filter(function (u) { return me && u.uid !== me.uid; }).slice(0, 5);
-  }
-  var count = Math.max(online.length, (allUsers || []).filter(function (u) { return me && u.uid !== me.uid && u.online; }).length);
-  if (count < online.length) count = online.length;
-  // show a friendly listening count
-  var listenCount = count > 0 ? count + Math.min(12, Math.floor(count * 2)) : 0;
-  if (!online.length && me) {
-    online = [me];
-    listenCount = 1;
-  }
-  var stack = '<div class="avatar-stack">';
-  online.forEach(function (u, i) {
-    if (u.photoURL) {
-      stack += '<div class="av-circle" style="z-index:' + (10 - i) + '"><img src="' + escapeHtml(u.photoURL) + '" alt=""></div>';
-    } else {
-      stack += '<div class="av-circle" style="z-index:' + (10 - i) + '">' + escapeHtml(initials(u.name || "U")) + '</div>';
-    }
-  });
-  stack += '</div>';
-  var label = listenCount <= 1 ? '<strong>1</strong> listening' : '<strong>' + listenCount + '</strong> listening';
-  el.innerHTML = stack + '<span class="stage-listen-count">' + label + '</span>';
-}
-
-function renderChatRoomsRow() {
-  var el = document.getElementById("chatRoomsRow");
-  if (!el) return;
-  var rooms = (groups || []).filter(function (g) {
-    return me && (g.members || []).indexOf(me.uid) >= 0;
-  }).slice(0, 8);
-  if (!rooms.length) {
-    el.innerHTML = '<div class="room-card" onclick="openCreateGroup()"><div class="room-icon">+</div><div class="room-name">Create room</div><div class="room-meta">Start a group chat</div></div>';
-    return;
-  }
-  el.innerHTML = rooms.map(function (g) {
-    var n = (g.members || []).length;
-    return '<div class="room-card" onclick="openGroupChat(\'' + g.id + '\')">' +
-      '<div class="room-icon">' + escapeHtml(initials(g.name || "G")) + '</div>' +
-      '<div class="room-name">' + escapeHtml(g.name || "Group") + '</div>' +
-      '<div class="room-meta">' + n + ' member' + (n === 1 ? "" : "s") + '</div></div>';
-  }).join("") +
-  '<div class="room-card" onclick="openAllChatRooms()"><div class="room-icon">→</div><div class="room-name">View all</div><div class="room-meta">All groups</div></div>';
-}
-
-function joinStage() {
-  // Prefer a group named Stage / Easy Talkers Stage; else open groups filter
-  var stage = (groups || []).find(function (g) {
-    var n = (g.name || "").toLowerCase();
-    return n.indexOf("stage") >= 0 && me && (g.members || []).indexOf(me.uid) >= 0;
-  });
-  if (stage) {
-    openGroupChat(stage.id);
-    showToast("Joined stage");
-    return;
-  }
-  // Fallback: start voice call UI message or filter groups
-  setChatFilter("groups");
-  showToast("Open a group to join the stage");
-}
-
-function openAllStatuses() {
-  // Expand focus on status bar — scroll into view and toast
-  var bar = document.getElementById("statusBar");
-  if (bar) bar.scrollIntoView({ behavior: "smooth", block: "center" });
-  // If user has no statuses, open create
-  if (!statuses || !statuses.length) {
-    openStatusMenu();
-  } else {
-    showToast("Swipe status to view all");
-  }
-}
-
-function openAllChatRooms() {
-  setChatFilter("groups");
-  var list = document.getElementById("chatList");
-  if (list) list.scrollIntoView({ behavior: "smooth", block: "start" });
-  showToast("All chat rooms");
-}
-
-function refreshHomeHero() {
-  renderStageListeners();
-  renderChatRoomsRow();
-}
-
 function renderStatusBar() {
   var el = document.getElementById("statusScroll");
   if (!el || !me) return;
@@ -3184,10 +3092,6 @@ function toggleMuteChat(key) {
 }
 
 window.doLogin = doLogin;
-window.refreshHomeHero = refreshHomeHero;
-window.openAllChatRooms = openAllChatRooms;
-window.openAllStatuses = openAllStatuses;
-window.joinStage = joinStage;
 window.startEditMessage = startEditMessage;
 window.cancelEditMessage = cancelEditMessage;
 window.toggleChatSearch = toggleChatSearch;
